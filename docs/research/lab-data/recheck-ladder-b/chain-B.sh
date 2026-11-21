@@ -4,7 +4,7 @@ W=$HOME/.cache/peak-lab/out/run-277t6
 export PEAK_LAB_OUT_DIR=$HOME/.cache/peak-lab/out
 CAP=<home>/projects/peak-sim-trials/_out/run-277_recapture2/bookstack/capture.json
 PRED=poc/lab/predictions/ladder-prediction-2.json
-note() { <notify> "$1" info bgjob; }
+note() { <notify> "$1"; }
 echo "$(date '+%F %T') CHAIN-B START" >> $W/chain.log
 for sc in r-1 r-2 r-3 r-4 r-5; do
   case $sc in r-1|r-2) scale=50000;; *) scale=200000;; esac
