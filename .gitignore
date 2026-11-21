@@ -12,9 +12,6 @@
 # Local work area (scratch Laravel projects, etc.)
 .work/
 
-# Local maintainer working files (never committed)
-.maintainer/
-
 # Logs and caches
 *.log
 !docs/research/fixture-measurements/*.log
