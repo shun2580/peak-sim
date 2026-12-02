@@ -25,5 +25,6 @@
 /.gitignore                                    @shun2580
 /fixtures/laravel-app/.gitignore               @shun2580
 /fixtures/laravel-app/.env.example             @shun2580
+/fixtures/laravel-app/.npmrc                   @shun2580
 /poc/runtime/src/Capture/SecretBindings.php    @shun2580
 /poc/runtime/src/Route/RequestCredentials.php  @shun2580
