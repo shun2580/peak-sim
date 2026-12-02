@@ -1,0 +1,29 @@
+# Changes to the paths below need the code owner's review.
+# The last matching line wins.
+
+# Workflows, repository settings and this file
+/.github/                                      @shun2580
+
+# Dependency definitions: Composer and npm
+/composer.json                                 @shun2580
+/composer.lock                                 @shun2580
+/fixtures/laravel-app/composer.json            @shun2580
+/fixtures/laravel-app/composer.lock            @shun2580
+/fixtures/laravel-app/package.json             @shun2580
+
+# Dependency definitions: container images
+/docker/Dockerfile                             @shun2580
+/docker/compose.yaml                           @shun2580
+/poc/lab/compose/Dockerfile.fpm                @shun2580
+/poc/lab/compose/lab.compose.yaml              @shun2580
+/poc/runtime/compose/Dockerfile.measure        @shun2580
+/poc/runtime/compose/measure.compose.yaml      @shun2580
+/poc/runtime/compose/measure.compose.cap.yaml  @shun2580
+/poc/runtime/compose/measure.leaky.compose.yaml @shun2580
+
+# Secrets: ignore rules, environment template and credential handling
+/.gitignore                                    @shun2580
+/fixtures/laravel-app/.gitignore               @shun2580
+/fixtures/laravel-app/.env.example             @shun2580
+/poc/runtime/src/Capture/SecretBindings.php    @shun2580
+/poc/runtime/src/Route/RequestCredentials.php  @shun2580
