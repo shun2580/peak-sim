@@ -13,6 +13,8 @@
 #
 # Needs bash, git and docker on the host; PHP and Composer run in the repository's own image, built from head's
 # docker/Dockerfile. The containers are run directly: nothing here needs the database, so no volume is made.
+# The packages are fetched without credentials, so as few times as possible: head is installed first into a Composer
+# cache that base then takes from, and a failed install is tried once more after a short wait.
 # Only committed trees are compared. The result is written to <new-dir>/summary.md.
 # PHP_VERSION (default 8.3) can be set.
 #
@@ -82,6 +84,7 @@ others=$((others))
 
 command -v docker >/dev/null 2>&1 || give_up "docker is not available"
 PHP_VERSION=${PHP_VERSION:-8.3}
+RETRY_WAIT=15
 IMAGE="peak-sim-output-diff:php$PHP_VERSION"
 USER_IDS="$(id -u):$(id -g)"
 
@@ -113,13 +116,22 @@ extract() {
 }
 extract "$base" base || give_up "the base tree could not be written out"
 extract "$head" head || give_up "the head tree could not be written out"
-mkdir -p "$WORK/exports" "$WORK/result/base" "$WORK/result/head"
+mkdir -p "$WORK/composer-cache" "$WORK/exports" "$WORK/result/base" "$WORK/result/head"
+
+# composer install of one tree, with the cache both share.
+install_once() {
+    in_php "$1" -v "$WORK/composer-cache:/composer-cache" -e COMPOSER_CACHE_DIR=/composer-cache \
+        "$IMAGE" composer install --no-interaction --no-progress >&2
+}
 
 docker build --quiet --build-arg "PHP_VERSION=$PHP_VERSION" --tag "$IMAGE" "$WORK/head/docker" >&2 \
     || give_up "the PHP image could not be built"
-for side in base head; do
-    in_php "$side" "$IMAGE" composer install --no-interaction --no-progress >&2 \
-        || give_up "composer install failed on $side"
+for side in head base; do
+    if ! install_once "$side"; then
+        echo "compare-tool-output: composer install failed on $side, retrying once in ${RETRY_WAIT}s" >&2
+        sleep "$RETRY_WAIT"
+        install_once "$side" || give_up "composer install failed twice on $side"
+    fi
 done
 
 in_php head --network none -v "$WORK/exports:/exports" "$IMAGE" php /ci/tool-output.php exports /app /exports >&2 \
