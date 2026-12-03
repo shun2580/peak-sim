@@ -11,9 +11,10 @@
 # put the dependency change in a pull request of its own.
 # When neither file differs, nothing is built and the exit status is 0.
 #
-# Needs bash, git and docker compose on the host; PHP and Composer run in docker/compose.yaml's php-dev.
+# Needs bash, git and docker on the host; PHP and Composer run in the repository's own image, built from head's
+# docker/Dockerfile. The containers are run directly: nothing here needs the database, so no volume is made.
 # Only committed trees are compared. The result is written to <new-dir>/summary.md.
-# PHP_VERSION (default 8.3) and PEAK_COMPOSE_PROJECT (default peak-sim-output-diff) can be set.
+# PHP_VERSION (default 8.3) can be set.
 #
 # Exit status: 0 identical or nothing to compare; 1 the output differs; 2 usage, or the comparison could not be made.
 set -euo pipefail
@@ -80,33 +81,26 @@ others=$(git -C "$ROOT" diff --name-only "$base" "$head" -- src bin fixtures/lar
 others=$((others))
 
 command -v docker >/dev/null 2>&1 || give_up "docker is not available"
-PROJECT=${PEAK_COMPOSE_PROJECT:-peak-sim-output-diff}
-export PHP_VERSION=${PHP_VERSION:-8.3}
-HOST_UID=$(id -u)
-HOST_GID=$(id -g)
-export HOST_UID HOST_GID
+PHP_VERSION=${PHP_VERSION:-8.3}
+IMAGE="peak-sim-output-diff:php$PHP_VERSION"
+USER_IDS="$(id -u):$(id -g)"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/peak-sim-output-diff.XXXXXX")
 WORK=$(cd "$WORK" && pwd)
 
-# dc <base|head> <docker compose arguments...>: each tree is run through its own compose file, which mounts it at /app.
-dc() {
-    local tree=$1
-    shift
-    docker compose -f "$WORK/$tree/docker/compose.yaml" -p "$PROJECT" "$@"
-}
+# in_php <base|head> <docker run arguments...>: one throwaway container with that tree mounted at /app, run as the
+# host user so that nothing in the temporary directory ends up owned by root.
 in_php() {
     local tree=$1
     shift
-    dc "$tree" run --rm -T --no-deps -v "$ROOT/scripts/ci:/ci:ro" "$@"
+    docker run --rm --user "$USER_IDS" --workdir /app \
+        -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer -e COMPOSER_CACHE_DIR=/tmp/composer/cache \
+        -v "$WORK/$tree:/app" -v "$ROOT/scripts/ci:/ci:ro" "$@"
 }
 
 # shellcheck disable=SC2329 # called through trap
 cleanup() {
-    # Only this run's own compose project and temporary directory.
-    if [ -f "$WORK/head/docker/compose.yaml" ]; then
-        dc head down -v >/dev/null 2>&1 || true
-    fi
+    # Only this run's own temporary directory.
     rm -rf -- "${WORK:?}"
 }
 trap cleanup EXIT
@@ -121,24 +115,25 @@ extract "$base" base || give_up "the base tree could not be written out"
 extract "$head" head || give_up "the head tree could not be written out"
 mkdir -p "$WORK/exports" "$WORK/result/base" "$WORK/result/head"
 
-dc head build php-dev >&2 || give_up "the PHP image could not be built"
+docker build --quiet --build-arg "PHP_VERSION=$PHP_VERSION" --tag "$IMAGE" "$WORK/head/docker" >&2 \
+    || give_up "the PHP image could not be built"
 for side in base head; do
-    in_php "$side" php-dev composer install --no-interaction --no-progress >&2 \
+    in_php "$side" "$IMAGE" composer install --no-interaction --no-progress >&2 \
         || give_up "composer install failed on $side"
 done
 
-in_php head -v "$WORK/exports:/exports" php-dev php /ci/tool-output.php exports /app /exports >&2 \
+in_php head --network none -v "$WORK/exports:/exports" "$IMAGE" php /ci/tool-output.php exports /app /exports >&2 \
     || give_up "the exports of the mini apps could not be written"
 for side in base head; do
-    in_php "$side" -v "$WORK/head:/in:ro" -v "$WORK/exports:/exports:ro" -v "$WORK/result/$side:/result" \
-        php-dev php /ci/tool-output.php run /in /exports /result >&2 \
+    in_php "$side" --network none -v "$WORK/head:/in:ro" -v "$WORK/exports:/exports:ro" -v "$WORK/result/$side:/result" \
+        "$IMAGE" php /ci/tool-output.php run /in /exports /result >&2 \
         || give_up "the tool could not be run on $side"
 done
 
 rc=0
-in_php head -v "$WORK/result:/result:ro" php-dev php /ci/tool-output.php diff /result/base /result/head >"$OUT/diff.md" || rc=$?
+in_php head --network none -v "$WORK/result:/result:ro" "$IMAGE" php /ci/tool-output.php diff /result/base /result/head >"$OUT/diff.md" || rc=$?
 cp -R "$WORK/result" "$OUT/result"
-# docker compose exits 1 for its own failures too: without the report of the comparison nothing was compared.
+# A failure of docker itself must not read as a difference: without the report of the comparison nothing was compared.
 if ! grep -q '^apps with differences: ' "$OUT/diff.md"; then
     rc=2
 fi
