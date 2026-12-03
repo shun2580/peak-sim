@@ -10,8 +10,9 @@ declare(strict_types=1);
  *   php tool-output.php run <inputs-root> <exports-dir> <result-dir>
  *       run bin/peak-sim of the tree in the current directory on the fixture app and on every mini app of
  *       <inputs-root>, once per format, and keep standard output and the exit status of each run
- *   php tool-output.php diff <base-result-dir> <head-result-dir>
- *       compare the two result directories byte by byte and print what differs
+ *   php tool-output.php diff <base-result-dir> <head-result-dir> <difference-file>
+ *       compare the two result directories byte by byte and print what differs; write to <difference-file> one line
+ *       per app and format that differs (empty when none does), which is what scripts/ci/expected-diff.sh takes
  *
  * Exit status of diff: 0 identical, 1 different, 2 the comparison could not be made.
  */
@@ -185,7 +186,7 @@ function textDifferences(string $app, string $format, string $base, string $head
     return [];
 }
 
-function difference(string $baseDir, string $headDir): never
+function difference(string $baseDir, string $headDir, string $differenceFile): never
 {
     $list = contents($baseDir . '/apps.txt');
     if ($list !== contents($headDir . '/apps.txt')) {
@@ -195,6 +196,7 @@ function difference(string $baseDir, string $headDir): never
 
     $found = [];
     $differing = [];
+    $exact = [];
     $bytes = 0;
     foreach ($apps as $app) {
         $id = str_replace('/', '__', $app);
@@ -212,6 +214,17 @@ function difference(string $baseDir, string $headDir): never
             }
             $bytes += strlen($base);
             $here = [];
+            // What is shown below is cut and limited; this line pins every byte of both runs.
+            if ($headExit !== $baseExit || $base !== $head) {
+                $exact[] = json_encode([
+                    'app' => $app,
+                    'format' => $format,
+                    'base_exit' => $baseExit,
+                    'head_exit' => $headExit,
+                    'base_sha256' => hash('sha256', $base),
+                    'head_sha256' => hash('sha256', $head),
+                ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+            }
             if ($headExit !== $baseExit) {
                 $here[] = ['app' => $app, 'format' => $format, 'route' => '-', 'field' => 'exit status', 'base' => $baseExit, 'head' => $headExit . ' ' . shorten(trim(contents("{$headDir}/{$id}/{$format}.err")))];
             }
@@ -223,6 +236,10 @@ function difference(string $baseDir, string $headDir): never
                 array_push($found, ...$here);
             }
         }
+    }
+
+    if (file_put_contents($differenceFile, implode('', $exact)) === false) {
+        giveUp('cannot write the file of the difference');
     }
 
     echo 'apps compared: ' . count($apps) . ' (formats: ' . implode(', ', FORMATS) . "; base output: {$bytes} bytes)\n";
@@ -244,6 +261,6 @@ $arguments = array_slice($argv, 2);
 match ([$argv[1] ?? '', count($arguments)]) {
     ['exports', 2] => writeExports(...$arguments),
     ['run', 3] => runTool(...$arguments),
-    ['diff', 2] => difference(...$arguments),
+    ['diff', 3] => difference(...$arguments),
     default => giveUp('usage: tool-output.php exports|run|diff ...'),
 };

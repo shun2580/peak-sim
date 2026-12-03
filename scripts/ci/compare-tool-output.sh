@@ -3,12 +3,17 @@
 #
 #   scripts/ci/compare-tool-output.sh --base=<rev> --out=<new-dir> [--head=<rev>]
 #
-# When composer.json or composer.lock differs between base and head, both trees are installed from their own lock
-# and each one's bin/peak-sim analyses the same inputs, taken from head: the fixture app with its exported artisan
-# files, and every mini app under tests/Fixtures/Apps. The JSON and the table output must be identical byte by
-# byte (the report is a function of the app and the export only; tests/Acceptance/DeterminismTest.php).
-# A pull request that also changes the tool or those inputs, and changes the output with them, fails here too:
-# put the dependency change in a pull request of its own.
+# When composer.json or composer.lock differs between base and head, two copies of the head tree are made: "base" gets
+# those two files as they are at base, "head" is head as it is. Both are installed from their own lock and each one's
+# bin/peak-sim analyses the same inputs, taken from head: the fixture app with its exported artisan files, and every
+# mini app under tests/Fixtures/Apps. The JSON and the table output must be identical byte by byte (the report is a
+# function of the app and the export only; tests/Acceptance/DeterminismTest.php).
+# The code is head's on both sides, so a difference comes from the packages: a change of the code in the same pull
+# request does not show here. Code that cannot run with the base's packages cannot be compared (exit 2): put the
+# change of the packages in a pull request of its own.
+# A difference passes only when the pull request names it in scripts/ci/expected-diff/output-diff.txt
+# (scripts/ci/expected-diff.sh). The lines whose sha256 that file holds are written to <new-dir>/difference.jsonl: one
+# per app and format that differs, with both exit statuses and the sha256 of both standard outputs.
 # When neither file differs, nothing is built and the exit status is 0.
 #
 # Needs bash, git and docker on the host; PHP and Composer run in the repository's own image, built from head's
@@ -18,7 +23,8 @@
 # Only committed trees are compared. The result is written to <new-dir>/summary.md.
 # PHP_VERSION (default 8.3) can be set.
 #
-# Exit status: 0 identical or nothing to compare; 1 the output differs; 2 usage, or the comparison could not be made.
+# Exit status: 0 identical, nothing to compare, or the difference is the expected one; 1 the output differs;
+# 2 usage, or the comparison could not be made.
 set -euo pipefail
 
 usage() {
@@ -77,10 +83,6 @@ if [ -z "$changed" ]; then
     summary "SKIPPED" "composer.json and composer.lock are the same in base and head." "base: $base" "head: $head"
     exit 0
 fi
-others=$(git -C "$ROOT" diff --name-only "$base" "$head" -- src bin fixtures/laravel-app fixtures/artisan-export tests/Fixtures/Apps tests/Support \
-    ':(exclude)fixtures/laravel-app/composer.json' ':(exclude)fixtures/laravel-app/composer.lock' | wc -l) \
-    || give_up "git diff failed"
-others=$((others))
 
 command -v docker >/dev/null 2>&1 || give_up "docker is not available"
 PHP_VERSION=${PHP_VERSION:-8.3}
@@ -114,9 +116,12 @@ extract() {
     GIT_INDEX_FILE="$WORK/$2.index" git -C "$ROOT" read-tree "$1"
     GIT_INDEX_FILE="$WORK/$2.index" git -C "$ROOT" checkout-index --all --prefix="$WORK/$2/"
 }
-extract "$base" base || give_up "the base tree could not be written out"
+extract "$head" base || give_up "the tree for the base side could not be written out"
 extract "$head" head || give_up "the head tree could not be written out"
-mkdir -p "$WORK/composer-cache" "$WORK/exports" "$WORK/result/base" "$WORK/result/head"
+for file in composer.json composer.lock; do
+    git -C "$ROOT" cat-file blob "$base:$file" >"$WORK/base/$file" || give_up "base has no $file"
+done
+mkdir -p "$WORK/composer-cache" "$WORK/exports" "$WORK/result/base" "$WORK/result/head" "$WORK/canonical"
 
 # composer install of one tree, with the cache both share.
 install_once() {
@@ -143,8 +148,12 @@ for side in base head; do
 done
 
 rc=0
-in_php head --network none -v "$WORK/result:/result:ro" "$IMAGE" php /ci/tool-output.php diff /result/base /result/head >"$OUT/diff.md" || rc=$?
+in_php head --network none -v "$WORK/result:/result:ro" -v "$WORK/canonical:/canonical" "$IMAGE" \
+    php /ci/tool-output.php diff /result/base /result/head /canonical/difference.jsonl >"$OUT/diff.md" || rc=$?
 cp -R "$WORK/result" "$OUT/result"
+if [ -f "$WORK/canonical/difference.jsonl" ]; then
+    cp "$WORK/canonical/difference.jsonl" "$OUT/difference.jsonl"
+fi
 # A failure of docker itself must not read as a difference: without the report of the comparison nothing was compared.
 if ! grep -q '^apps with differences: ' "$OUT/diff.md"; then
     rc=2
@@ -154,7 +163,7 @@ details=(
     "base: $base"
     "head: $head"
     "changed dependency files: $changed"
-    "files also changed in the tool or its inputs: $others"
+    "compared: head's files with the base's composer.json and composer.lock (base), and head as it is (head)"
     "PHP: $PHP_VERSION"
     "$(cat "$OUT/diff.md")"
 )
@@ -162,7 +171,12 @@ case $rc in
     0) summary "IDENTICAL" "${details[@]}" ;;
     1)
         summary "DIFFERENT" "${details[@]}"
-        echo "::error::output-diff (tool): peak-sim prints something else with the head's Composer packages than with the base's; see the job summary"
+        rc=0
+        bash "$ROOT/scripts/ci/expected-diff.sh" --name=output-diff --diff="$OUT/difference.jsonl" \
+            --base="$base" --head="$head" --summary="$SUMMARY" || rc=$?
+        if [ "$rc" != 0 ]; then
+            echo "::error::output-diff (tool): peak-sim prints something else with the head's Composer packages than with the base's; see the job summary"
+        fi
         ;;
     *)
         summary "NOT COMPARED" "${details[@]}"
