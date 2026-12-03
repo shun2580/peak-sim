@@ -6,8 +6,14 @@ declare(strict_types=1);
 //
 //   php fixture-app-compare.php <record directory> <base commit> <head commit>
 //
-// Reads committed-export/, before/ and after/ of the record directory, writes summary.md and diff.tsv there and
-// prints summary.md. Exit status: 0 equal; 1 different; 2 a record is missing or empty, so nothing can be said.
+// Reads committed-export/, before/ and after/ of the record directory, writes summary.md, diff.tsv and difference.jsonl
+// there and prints summary.md. Exit status: 0 equal; 1 different between before and after; 2 a record is missing or
+// empty, so nothing can be said; 3 the head side is broken by itself (its committed export is not what it exports, or
+// its tests did not all pass), which no expected difference can accept.
+//
+// difference.jsonl is the whole difference, for a caller that fingerprints it: one JSON list per line (check, subject,
+// field, before, after), no value cut short, and for every file that differs the SHA-256 of both sides. It names no
+// commit, path of this run or time, its lines are sorted, and it is empty when nothing differs.
 
 const MEASURE_KEY = ['route', 'method', 'axis', 'scale', 'attempt'];
 const MEASURE_EXCLUDED = ['peak_mem'];
@@ -20,8 +26,10 @@ if ($argc !== 4) {
 }
 [, $dir, $base, $head] = $argv;
 
-/** @var list<array{string, string, string, string, string}> $rows check, subject, field, before, after */
+/** @var list<array{string, string, string, mixed, mixed}> $rows check, subject, field, before, after */
 $rows = [];
+/** @var list<array{string, string, string, string, string}> $hashes the files that differ, by their whole content */
+$hashes = [];
 /** @var array<string, array{string, int}> $checks check => what was compared, differences */
 $checks = [];
 
@@ -113,9 +121,9 @@ function compareText(string $check, string $subject, string $a, string $b, array
         foreach ($found as [$path, $before, $after]) {
             // The route (in the analysis: routes/<route>/..., in the route list: <route>/...) is the subject.
             if (($path[0] ?? '') === 'routes' && count($path) > 1) {
-                $rows[] = [$check, "$subject: " . $path[1], implode('.', array_slice($path, 2)), show($before), show($after)];
+                $rows[] = [$check, "$subject: " . $path[1], implode('.', array_slice($path, 2)), $before, $after];
             } else {
-                $rows[] = [$check, $subject, implode('.', $path), show($before), show($after)];
+                $rows[] = [$check, $subject, implode('.', $path), $before, $after];
             }
         }
         if ($found === []) {
@@ -128,7 +136,7 @@ function compareText(string $check, string $subject, string $a, string $b, array
     $right = explode("\n", $b);
     for ($i = 0; ($left[$i] ?? null) === ($right[$i] ?? null); $i++) {
     }
-    $rows[] = [$check, $subject, 'first differing line ' . ($i + 1), show($left[$i] ?? '(end)'), show($right[$i] ?? '(end)')];
+    $rows[] = [$check, $subject, 'first differing line ' . ($i + 1), $left[$i] ?? '(end)', $right[$i] ?? '(end)'];
 }
 
 /** @return array<string, string> relative path => content */
@@ -147,6 +155,19 @@ function tree(string $root): array
     ksort($files);
 
     return $files;
+}
+
+/** @return list<array{string, string, string, string, string}> the files that differ, by their whole content */
+function fingerprints(string $check, array $a, array $b): array
+{
+    $out = [];
+    foreach (array_unique([...array_keys($a), ...array_keys($b)]) as $name) {
+        if (($a[$name] ?? null) !== ($b[$name] ?? null)) {
+            $out[] = [$check, $name, 'sha256', isset($a[$name]) ? hash('sha256', $a[$name]) : '(absent)', isset($b[$name]) ? hash('sha256', $b[$name]) : '(absent)'];
+        }
+    }
+
+    return $out;
 }
 
 function compareTrees(string $check, array $a, array $b, array &$rows): int
@@ -175,7 +196,7 @@ function compareMaps(string $check, array $a, array $b, array &$rows): void
             $before = array_key_exists($field, $a[$subject]) ? $a[$subject][$field] : '(absent)';
             $after = array_key_exists($field, $b[$subject]) ? $b[$subject][$field] : '(absent)';
             if ($before !== $after) {
-                $rows[] = [$check, (string) $subject, (string) $field, show($before), show($after)];
+                $rows[] = [$check, (string) $subject, (string) $field, $before, $after];
             }
         }
     }
@@ -266,10 +287,12 @@ $exportAfter = tree("$dir/after/export");
 $from = count($rows);
 $n = compareTrees('export: committed vs re-exported after', $committed, $exportAfter, $rows);
 $count('export: committed vs re-exported after', "$n files", $from);
+$hashes = [...$hashes, ...fingerprints('export: committed vs re-exported after', $committed, $exportAfter)];
 
 $from = count($rows);
 $n = compareTrees('export: before vs after', $exportBefore, $exportAfter, $rows);
 $count('export: before vs after', "$n files", $from);
+$hashes = [...$hashes, ...fingerprints('export: before vs after', $exportBefore, $exportAfter)];
 
 $from = count($rows);
 foreach (['json', 'table'] as $format) {
@@ -277,7 +300,9 @@ foreach (['json', 'table'] as $format) {
     if ($a === '') {
         unusable("the analysis ($format) of the 'before' export is empty");
     }
-    compareText('analysis: before vs after', $format, $a, read("$dir/after/analyze.$format"), $rows);
+    $b = read("$dir/after/analyze.$format");
+    compareText('analysis: before vs after', $format, $a, $b, $rows);
+    $hashes = [...$hashes, ...fingerprints('analysis: before vs after', [$format => $a], [$format => $b])];
 }
 $count('analysis: before vs after', 'json and table, byte for byte', $from);
 
@@ -315,11 +340,22 @@ $from = count($rows);
 compareMaps('runtime measurement', $measureBefore, $measureAfter, $rows);
 $count('runtime measurement', sprintf('%d / %d records, every field but %s', count($measureBefore), count($measureAfter), implode(', ', MEASURE_EXCLUDED)), $from);
 
-$result = $rows === [] ? 'equal' : 'different';
+$headBroken = [];
+if ($checks['export: committed vs re-exported after'][1] > 0) {
+    $headBroken[] = 'the committed export is not what the head side exports';
+}
+if ($exitAfter !== '0' || $totalsAfter['not passed'] > 0) {
+    $headBroken[] = 'the tests of the head side did not all pass';
+}
+
+$result = $headBroken !== [] ? 'head broken' : ($rows === [] ? 'equal' : 'different');
 $cell = static fn (string $s): string => str_replace('|', '\\|', $s);
 $md = "## fixture app dependency comparison: $result\n\nresult: $result\nbase: $base\nhead: $head\n";
 $md .= 'before: ' . trim(read("$dir/before/version.log")) . "\n";
 $md .= 'after: ' . trim(read("$dir/after/version.log")) . "\n\n";
+if ($headBroken !== []) {
+    $md .= 'Not acceptable as an expected difference: ' . implode('; ', $headBroken) . ".\n\n";
+}
 $md .= "| check | compared | differences |\n| --- | --- | ---: |\n";
 foreach ($checks as $check => [$compared, $n]) {
     $md .= "| $check | $compared | $n |\n";
@@ -329,7 +365,7 @@ if ($rows !== []) {
     $shown = [];
     foreach ($rows as $row) { // a few of every check, so that no check is pushed out of sight by another
         if (($shown[$row[0]] = ($shown[$row[0]] ?? 0) + 1) <= SHOWN_ROWS_PER_CHECK) {
-            $md .= '| ' . implode(' | ', array_map($cell, $row)) . " |\n";
+            $md .= '| ' . implode(' | ', array_map(static fn (mixed $v): string => $cell(show($v)), $row)) . " |\n";
         }
     }
     $hidden = array_sum(array_map(static fn (int $n): int => max(0, $n - SHOWN_ROWS_PER_CHECK), $shown));
@@ -339,10 +375,19 @@ if ($rows !== []) {
 }
 $tsv = "check\tsubject\tfield\tbefore\tafter\n";
 foreach ($rows as $row) {
-    $tsv .= implode("\t", array_map(static fn (string $s): string => str_replace(["\t", "\n"], ' ', $s), $row)) . "\n";
+    $tsv .= implode("\t", array_map(show(...), $row)) . "\n";
 }
-if (file_put_contents("$dir/summary.md", $md) === false || file_put_contents("$dir/diff.tsv", $tsv) === false) {
+$lines = array_map(
+    static fn (array $row): string => json_encode($row, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION) . "\n",
+    [...$rows, ...$hashes],
+);
+sort($lines, SORT_STRING);
+if (
+    file_put_contents("$dir/summary.md", $md) === false
+    || file_put_contents("$dir/diff.tsv", $tsv) === false
+    || file_put_contents("$dir/difference.jsonl", implode('', $lines)) === false
+) {
     unusable('cannot write the summary');
 }
 echo $md;
-exit($rows === [] ? 0 : 1);
+exit($headBroken !== [] ? 3 : ($rows === [] ? 0 : 1));

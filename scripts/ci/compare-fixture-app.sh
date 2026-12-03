@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Shows that a change of the verification app's dependencies (fixtures/laravel-app/composer.json and composer.lock)
-# does not silently change what peak-sim sees of that app.
+# does not silently change what peak-sim sees of that app. A change that is meant passes only through the expected
+# difference file that scripts/ci/expected-diff.sh reads from head.
 #
 #   scripts/ci/compare-fixture-app.sh --base=<commit> --out=<new directory> [--head=<commit>]
 #
@@ -8,15 +9,15 @@
 # Otherwise two copies of the head tree are made: "before" gets the two files as they are at base, "after" is head
 # as it is. Everything else is the same in both, so a difference comes from the dependency change. Both are run with
 # PHP 8.3 and MySQL in Docker:
-#   1. export    docker/export-artisan.sh again. The new export must equal the committed one at head, and the
-#                exports before and after must be equal. The analysis (json and table) of both exports is compared
+#   1. export    docker/export-artisan.sh again. The new export of head must equal the committed one, and the
+#                exports before and after are compared. The analysis (json and table) of both exports is compared
 #                byte for byte.
-#   2. tests     php artisan test of the verification app: both sides must pass with nothing skipped; the status and
-#                the number of assertions of every test, the query counts on the "[measure]" lines and the
-#                "[growth] queries" lines must be equal.
-#   3. runtime   poc/runtime/bin/measure with the app's seeder: every record of attempts.jsonl must be equal in
-#                status, class, queries, by_connection, tables, rows_read, rows_examined, rows_examined_baseline,
-#                bytes, gate_bypass and detail (that is, in every field but the one excluded below).
+#   2. tests     php artisan test of the verification app: head must pass with nothing skipped; the exit status, the
+#                status and the number of assertions of every test, the query counts on the "[measure]" lines and the
+#                "[growth] queries" lines are compared.
+#   3. runtime   poc/runtime/bin/measure with the app's seeder: every record of attempts.jsonl is compared in status,
+#                class, queries, by_connection, tables, rows_read, rows_examined, rows_examined_baseline, bytes,
+#                gate_bypass and detail (that is, in every field but the one excluded below).
 #
 # Excluded from the comparison, because the value belongs to the process or the machine and not to what the app does:
 #   - peak_mem in attempts.jsonl
@@ -36,12 +37,20 @@
 # once more after a short wait. After each install a line tells how many packages were downloaded and how many were
 # not.
 #
+# A difference between before and after is handed to scripts/ci/expected-diff.sh as <out>/difference.jsonl (every
+# difference in full, with no commit, time or path of this run in it), and its exit status becomes this script's.
+# What is wrong with the head side by itself fails here and is not handed over: a committed export that differs from
+# what head exports, and a test of head that fails, errs or is skipped. The before side may fail tests: they are head's
+# tests, and a meant change of behaviour is what they would meet there.
+#
 # Needs bash, git and Docker with Compose on the host; no PHP. The base commit must be in the local repository.
 # Environment: PEAK_COMPARE_PROJECT (default peak-fixcmp) prefixes the Compose projects; only those are torn down.
 # PEAK_COMPARE_COMPOSER_CACHE (default <out>/composer-cache) is the Composer cache directory; name one outside --out
 # to keep it from one run to the next.
-# Output in --out: summary.md (always, once the arguments are accepted), diff.tsv, logs and the records of both sides.
-# Exit status: 0 equal or skipped; 1 different; 2 usage, or the comparison could not be made.
+# Output in --out: summary.md (always, once the arguments are accepted), diff.tsv, difference.jsonl, logs and the
+# records of both sides.
+# Exit status: 0 equal, skipped, or the difference is the expected one; 1 different and not expected, or the head side
+# is broken by itself; 2 usage, or the comparison could not be made.
 set -uo pipefail
 umask 022
 
@@ -92,6 +101,7 @@ write_summary() { # $1: result, $2: text
 give_up() { # $1: what could not be done, $2: log file (optional)
     local tail_text=""
     if [ -n "${2:-}" ] && [ -f "$2" ]; then
+        # shellcheck disable=SC2016 # the backticks are Markdown, nothing to expand
         tail_text=$(printf 'Last lines of the log:\n\n```\n%s\n```' "$(tail -n 20 "$2")")
         tail -n 40 "$2" >&2
     fi
@@ -279,7 +289,24 @@ cleanup
 echo "$NAME: ${SECONDS}s in all"
 case $result in
     0) echo "$NAME: equal" ;;
-    1) echo "::error::$NAME: the verification app behaves differently after the dependency change (see summary.md)" ;;
+    1)
+        echo "$NAME: the verification app behaves differently after the dependency change (see summary.md)"
+        bash "$here/expected-diff.sh" --name=fixture-app-diff --diff="$out/difference.jsonl" --base="$base_sha" \
+            --head="$head_sha" --summary="$out/summary.md"
+        result=$?
+        case $result in
+            0) echo "$NAME: the difference is the expected one" ;;
+            1) echo "::error::$NAME: the verification app behaves differently after the dependency change and the difference is not the expected one (see summary.md)" ;;
+            *)
+                result=2
+                echo "::error::$NAME: the difference could not be held against the expected one (see summary.md)"
+                ;;
+        esac
+        ;;
+    3)
+        echo "::error::$NAME: the head side is broken by itself, its committed export or its tests (see summary.md)"
+        result=1
+        ;;
     *) give_up "the comparison of the records failed (exit $result)" "$out/compare.log" ;;
 esac
 exit "$result"
