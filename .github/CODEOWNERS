@@ -11,6 +11,11 @@
 /fixtures/laravel-app/composer.lock            @shun2580
 /fixtures/laravel-app/package.json             @shun2580
 
+# The scripts CI runs to compare the output before and after a dependency change
+/scripts/ci/                                   @shun2580
+# A difference a pull request wants to pass that comparison with (scripts/ci/expected-diff.sh)
+/scripts/ci/expected-diff/                     @shun2580
+
 # Dependency definitions: container images
 /docker/Dockerfile                             @shun2580
 /docker/compose.yaml                           @shun2580

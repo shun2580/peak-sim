@@ -10,7 +10,7 @@ declare(strict_types=1);
  * in `returns`) and adds no cost and no gap. Anything vendor-side that is NOT listed is a gap
  * (VENDOR_CALL_NOT_MODELLED): "not known" is never turned into "safe". So a call is listed only when
  *
- *   - basis `verified`: its source was read in laravel/framework v13.39.0 (the version in the fixtures lock file;
+ *   - basis `verified`: its source was read in laravel/framework v13.45.0 (the version in the fixtures lock file;
  *     paths below are relative to src/ of that package), or
  *   - basis `contract`: the public contract plainly says so (a PHP core function, or a documented helper).
  *

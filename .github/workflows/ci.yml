@@ -1,0 +1,156 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: test (PHP ${{ matrix.php }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.2', '8.3']
+    env:
+      PHP_VERSION: ${{ matrix.php }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # PHP and Composer run in the repository's own image (docker/README.md).
+      - name: Build the PHP image
+        run: |
+          echo "HOST_UID=$(id -u)" >>"$GITHUB_ENV"
+          echo "HOST_GID=$(id -g)" >>"$GITHUB_ENV"
+          docker compose -f docker/compose.yaml build php-dev
+
+      - name: Install the Composer packages
+        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer install --no-interaction --no-progress
+
+      - name: Test the tool (Unit and Acceptance)
+        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev vendor/bin/phpunit --testsuite Unit,Acceptance
+
+      - name: Test the runtime proof of concept (RuntimeUnit)
+        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev vendor/bin/phpunit -c poc/runtime/phpunit.runtime.xml --testsuite RuntimeUnit
+
+  phpstan:
+    name: phpstan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    env:
+      PHP_VERSION: '8.3'
+      PHPSTAN_VERSION: '2.3.7'
+      PHPSTAN_SHA256: 87fa9aa451bb9b61d7c65d40ec7d14d5bab67e3ad74ce75a09b3140d6f22631a
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the PHP image
+        run: |
+          echo "HOST_UID=$(id -u)" >>"$GITHUB_ENV"
+          echo "HOST_GID=$(id -g)" >>"$GITHUB_ENV"
+          docker compose -f docker/compose.yaml build php-dev
+
+      - name: Install the Composer packages
+        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer install --no-interaction --no-progress
+
+      - name: Download PHPStan and check its sha256
+        run: |
+          mkdir -p "$RUNNER_TEMP/phpstan"
+          curl -sSfL --proto '=https' -o "$RUNNER_TEMP/phpstan/phpstan.phar" "https://github.com/phpstan/phpstan/releases/download/${PHPSTAN_VERSION}/phpstan.phar"
+          echo "${PHPSTAN_SHA256}  $RUNNER_TEMP/phpstan/phpstan.phar" | sha256sum -c -
+
+      # Level 1 is the highest level the current sources pass without a baseline.
+      - name: Analyse the tool's sources
+        run: docker compose -f docker/compose.yaml run --rm -T --no-deps -v "$RUNNER_TEMP/phpstan:/opt/phpstan:ro" php-dev php /opt/phpstan/phpstan.phar analyse --no-progress --level=1 --memory-limit=1G src bin/peak-sim
+
+  # A change of the tool's own Composer packages must not change what the tool prints.
+  # The job always runs, so that the required check never waits for it: without a pull request there is no base
+  # to compare with, and the script itself succeeds at once when the dependency files did not change.
+  output-diff:
+    name: output-diff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the base commit of the pull request
+
+      - name: Compare the tool's output with the base's and the head's Composer packages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci/compare-tool-output.sh --base="$BASE_SHA" --out="$RUNNER_TEMP/output-diff"
+
+      - name: Add the result to the job summary
+        if: always() && github.event_name == 'pull_request'
+        run: |
+          if [ -f "$RUNNER_TEMP/output-diff/summary.md" ]; then
+            cat "$RUNNER_TEMP/output-diff/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  # The same for the fixture app's Composer packages: its exported artisan files, its tests and its measurements.
+  fixture-app-diff:
+    name: fixture-app-diff
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the base commit of the pull request
+
+      - name: Compare the fixture app with the base's and the head's Composer packages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: bash scripts/ci/compare-fixture-app.sh --base="$BASE_SHA" --out="$RUNNER_TEMP/fixture-compare"
+
+      - name: Add the result to the job summary
+        if: always() && github.event_name == 'pull_request'
+        run: |
+          if [ -f "$RUNNER_TEMP/fixture-compare/summary.md" ]; then
+            cat "$RUNNER_TEMP/fixture-compare/summary.md" >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+  # One stable name for a required status check.
+  ci:
+    name: ci
+    needs: [test, phpstan, output-diff, fixture-app-diff]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require every job to have succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done
