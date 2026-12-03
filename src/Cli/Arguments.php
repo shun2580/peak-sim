@@ -19,6 +19,11 @@ final class Arguments
     /** @param list<string> $args the arguments after the program name */
     public static function isHelp(array $args): bool
     {
+        // `analyze --help` and `analyze -h` on their own; a longer `analyze` line is parsed as usual.
+        if (count($args) === 2 && $args[0] === 'analyze') {
+            return in_array($args[1], ['--help', '-h'], true);
+        }
+
         return $args !== [] && in_array($args[0], ['--help', '-h', 'help'], true);
     }
 
