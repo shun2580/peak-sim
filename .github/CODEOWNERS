@@ -4,6 +4,9 @@
 # Workflows, repository settings and this file
 /.github/                                      @shun2580
 
+# The checklist the review of a pull request follows
+/docs/review-checklist.md                      @shun2580
+
 # Dependency definitions: Composer and npm
 /composer.json                                 @shun2580
 /composer.lock                                 @shun2580
