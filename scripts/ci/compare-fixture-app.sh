@@ -31,8 +31,15 @@
 # per order). Two sizes are the fewest that give a growth verdict, and the size 10000 took about four fifths of the
 # measuring time when it was included. A difference that shows only at larger sizes is not seen here.
 #
+# The packages are fetched without credentials, so as few times as possible: both sides use one Composer cache on the
+# host, the after side fills it first, and the before side is started only then. A failed composer install is tried
+# once more after a short wait. After each install a line tells how many packages were downloaded and how many were
+# not.
+#
 # Needs bash, git and Docker with Compose on the host; no PHP. The base commit must be in the local repository.
 # Environment: PEAK_COMPARE_PROJECT (default peak-fixcmp) prefixes the Compose projects; only those are torn down.
+# PEAK_COMPARE_COMPOSER_CACHE (default <out>/composer-cache) is the Composer cache directory; name one outside --out
+# to keep it from one run to the next.
 # Output in --out: summary.md (always, once the arguments are accepted), diff.tsv, logs and the records of both sides.
 # Exit status: 0 equal or skipped; 1 different; 2 usage, or the comparison could not be made.
 set -uo pipefail
@@ -41,6 +48,7 @@ umask 022
 NAME=compare-fixture-app
 APP=fixtures/laravel-app
 SCALES=100,1000
+RETRY_WAIT=15
 
 usage() {
     echo "usage: scripts/ci/$NAME.sh --base=<commit> --out=<new directory> [--head=<commit>]" >&2
@@ -110,10 +118,28 @@ HOST_GID=$(id -g)
 export PHP_VERSION=8.3
 project=${PEAK_COMPARE_PROJECT:-peak-fixcmp}
 
+# One Composer cache for both sides. It is made here, by this user: Docker would make a missing one as root.
+cache=${PEAK_COMPARE_COMPOSER_CACHE:-$out/composer-cache}
+mkdir -p "$cache" || give_up "cannot create the Composer cache directory"
+PEAK_COMPARE_COMPOSER_CACHE=$(cd "$cache" && pwd) || give_up "cannot enter the Composer cache directory"
+export PEAK_COMPARE_COMPOSER_CACHE
+
 # The database of these stacks is thrown away with its container: it is kept in memory, so no volume is made.
 override="$out/compose.override.yaml"
-printf '%s\n' 'services:' '  mysql:' '    volumes:' '      - type: tmpfs' '        target: /var/lib/mysql' >"$override" ||
-    give_up "cannot write the Compose override"
+cat >"$override" <<'YAML' || give_up "cannot write the Compose override"
+services:
+  php-dev:
+    environment:
+      COMPOSER_CACHE_DIR: /composer-cache
+    volumes:
+      - type: bind
+        source: "${PEAK_COMPARE_COMPOSER_CACHE:?}"
+        target: /composer-cache
+  mysql:
+    volumes:
+      - type: tmpfs
+        target: /var/lib/mysql
+YAML
 
 dc() { # $1: side, rest: docker compose arguments
     local side=$1
@@ -160,15 +186,37 @@ cp -R "$out/tree-after/fixtures/artisan-export" "$out/committed-export" || give_
 stacks_up=1
 step after build dc after build php-dev || give_up "the PHP image could not be built" "$out/after/build.log"
 
-# Install, migrate, export and test one side. A failing test run is a result and is compared; anything else that
-# fails ends the comparison.
-run_side() {
-    local side=$1 tree="$out/tree-$1" code=0 started
+# composer_step <side> <name> <directory>: composer install in that directory of the side's tree, tried once more after
+# a short wait if it fails (a host that refuses for a while, such as with HTTP 429, must not end the comparison).
+composer_step() {
+    local side=$1 name=$2 command="cd $3 && composer install --no-interaction --no-progress" installed downloaded
+    if ! step "$side" "$name" in_side "$side" "$command"; then
+        echo "$NAME: composer install failed on the '$side' side ($name), retrying once in ${RETRY_WAIT}s"
+        sleep "$RETRY_WAIT"
+        rm -f "$out/$side/failed"
+        name=${name}_retry
+        step "$side" "$name" in_side "$side" "$command" || return 1
+    fi
+    # Composer prints a "Downloading" line only for a package that it does not take from its cache.
+    installed=$(grep -c '^  - Installing ' "$out/$side/$name.log")
+    downloaded=$(grep -c '^  - Downloading ' "$out/$side/$name.log")
+    echo "$NAME: $side $name: $installed packages installed, $downloaded downloaded, $((installed - downloaded)) without a download"
+}
+
+# Start one side's containers and fetch its packages.
+fetch_side() {
+    local side=$1
     step "$side" up dc "$side" up -d --no-build --wait || return 1
     if [ "$side" = after ]; then # the tool that analyses both exports and measures both apps
-        step "$side" composer_tool in_side "$side" 'composer install --no-interaction --no-progress' || return 1
+        composer_step "$side" composer_tool . || return 1
     fi
-    step "$side" composer_app in_side "$side" "cd $APP && composer install --no-interaction --no-progress" || return 1
+    composer_step "$side" composer_app "$APP"
+}
+
+# Migrate, export and test one side. A failing test run is a result and is compared; anything else that fails ends the
+# comparison.
+run_side() {
+    local side=$1 tree="$out/tree-$1" code=0 started
     step "$side" migrate in_side "$side" "cd $APP && cp .env.example .env && php artisan key:generate --no-interaction && php artisan migrate:fresh --seed --no-interaction" || return 1
     step "$side" version in_side "$side" "cd $APP && php artisan --version" || return 1
     step "$side" export in_side "$side" 'sh docker/export-artisan.sh' || return 1
@@ -180,22 +228,24 @@ run_side() {
     cp "$tree/junit.xml" "$out/$side/junit.xml" || { echo test >"$out/$side/failed"; return 1; }
 }
 
-# The two sides share nothing but the image, so they run at the same time.
-run_side before &
+side_failed() { # $1: side
+    local failed
+    failed=$(cat "$out/$1/failed" 2>/dev/null || echo copy)
+    give_up "step '$failed' failed on the '$1' side" "$out/$1/$failed.log"
+}
+
+# The after side fetches first and alone, which fills the cache; the before side is started only then and takes from it
+# what the two locks share. The rest of both sides runs at the same time.
+fetch_side after || side_failed after
+{ fetch_side before && run_side before; } &
 before_job=$!
 run_side after &
 after_job=$!
 before_code=0 after_code=0
 wait "$before_job" || before_code=$?
 wait "$after_job" || after_code=$?
-for side in before after; do
-    code=$before_code
-    [ "$side" = after ] && code=$after_code
-    if [ "$code" != 0 ]; then
-        failed=$(cat "$out/$side/failed" 2>/dev/null || echo copy)
-        give_up "step '$failed' failed on the '$side' side" "$out/$side/$failed.log"
-    fi
-done
+[ "$before_code" = 0 ] || side_failed before
+[ "$after_code" = 0 ] || side_failed after
 
 # Both exports are analysed by the same tool, at paths of the same form.
 mkdir -p "$out/tree-after/.compare"
