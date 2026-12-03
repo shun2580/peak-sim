@@ -12,7 +12,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Exceptions to a check belong in this file, so that they need the code owner's review.
-# Inline suppression comments are ignored, and root-level override files are refused.
+# Inline suppression comments are ignored. Override files are refused: the gitleaks ones at the root,
+# and .semgrepignore at any depth.
 
 jobs:
   secrets:
@@ -67,10 +68,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Semgrep honors a .semgrepignore in any directory, so a tracked one is refused at every depth.
       - name: Refuse override files
         run: |
-          if [ -e .semgrepignore ]; then
-            echo "::error::.semgrepignore would change what the code scan reads"
+          found="$(git ls-files -- ':(glob)**/.semgrepignore')"
+          if [ -n "$found" ]; then
+            echo "::error::a tracked .semgrepignore would change what the code scan reads"
             exit 1
           fi
 
