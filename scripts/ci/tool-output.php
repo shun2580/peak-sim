@@ -8,8 +8,9 @@ declare(strict_types=1);
  *   php tool-output.php exports <head-root> <exports-dir>
  *       write the artisan export of every mini app under <head-root>/tests/Fixtures/Apps
  *   php tool-output.php run <inputs-root> <exports-dir> <result-dir>
- *       run bin/peak-sim of the tree in the current directory on the fixture app and on every mini app of
- *       <inputs-root>, once per format, and keep standard output and the exit status of each run
+ *       run the application behind bin/peak-sim of the tree in the current directory on the fixture app and on every
+ *       mini app of <inputs-root>, once per format, and keep standard output and the exit status of each run. All runs
+ *       share this process: an error that ends PHP itself ends them all, and nothing is compared
  *   php tool-output.php diff <base-result-dir> <head-result-dir> <difference-file>
  *       compare the two result directories byte by byte and print what differs; write to <difference-file> one line
  *       per app and format that differs (empty when none does), which is what scripts/ci/expected-diff.sh takes
@@ -17,6 +18,7 @@ declare(strict_types=1);
  * Exit status of diff: 0 identical, 1 different, 2 the comparison could not be made.
  */
 
+use PeakSim\Cli\Application;
 use PeakSim\Tests\Support\MiniAppCase;
 use PeakSim\Tests\Support\MiniAppExport;
 
@@ -65,22 +67,34 @@ function runTool(string $inputs, string $exportsDir, string $resultDir): void
         $apps[MINI_APPS . '/' . $name] = [$inputs . '/' . MINI_APPS . '/' . $name, $exportsDir . '/' . $name];
     }
 
-    $tool = getcwd() . '/bin/peak-sim';
+    // As bin/peak-sim sets it: warnings must never end up in a report.
+    ini_set('display_errors', 'stderr');
+    // What a package prints while the autoloader loads it belongs to the output of every run.
+    ob_start();
+    require getcwd() . '/vendor/autoload.php';
+    $loading = (string) ob_get_clean();
     foreach ($apps as $label => [$app, $export]) {
         $dir = $resultDir . '/' . str_replace('/', '__', $label);
         if (!is_dir($dir) && !mkdir($dir, 0777, true)) {
             giveUp('cannot create a result directory');
         }
         foreach (FORMATS as $format) {
-            $process = proc_open(
-                [PHP_BINARY, $tool, 'analyze', $app, "--export-dir={$export}", "--format={$format}"],
-                [1 => ['file', "{$dir}/{$format}.out", 'w'], 2 => ['file', "{$dir}/{$format}.err", 'w']],
-                $pipes,
-            );
-            if ($process === false) {
-                giveUp('cannot start the tool');
+            $output = fopen('php://output', 'w');
+            $errors = fopen("{$dir}/{$format}.err", 'w');
+            if ($output === false || $errors === false) {
+                giveUp('cannot open the streams of a run');
             }
-            file_put_contents("{$dir}/{$format}.exit", (string) proc_close($process));
+            // The report goes through the output buffer, so that anything printed on the way is kept with it.
+            ob_start();
+            $status = (new Application())->run(
+                ['peak-sim', 'analyze', $app, "--export-dir={$export}", "--format={$format}"],
+                $output,
+                $errors,
+            );
+            file_put_contents("{$dir}/{$format}.out", $loading . ob_get_clean());
+            file_put_contents("{$dir}/{$format}.exit", (string) $status);
+            fclose($output);
+            fclose($errors);
         }
     }
     file_put_contents($resultDir . '/apps.txt', implode("\n", array_keys($apps)) . "\n");

@@ -5,9 +5,10 @@
 #
 # When composer.json or composer.lock differs between base and head, two copies of the head tree are made: "base" gets
 # those two files as they are at base, "head" is head as it is. Both are installed from their own lock and each one's
-# bin/peak-sim analyses the same inputs, taken from head: the fixture app with its exported artisan files, and every
-# mini app under tests/Fixtures/Apps. The JSON and the table output must be identical byte by byte (the report is a
-# function of the app and the export only; tests/Acceptance/DeterminismTest.php).
+# tool analyses the same inputs, taken from head: the fixture app with its exported artisan files, and every mini app
+# under tests/Fixtures/Apps. scripts/ci/tool-output.php runs the application behind bin/peak-sim, all runs of a side
+# in one PHP process. The JSON and the table output must be identical byte by byte (the report is a function of the
+# app and the export only; tests/Acceptance/DeterminismTest.php).
 # The code is head's on both sides, so a difference comes from the packages: a change of the code in the same pull
 # request does not show here. Code that cannot run with the base's packages cannot be compared (exit 2): put the
 # change of the packages in a pull request of its own.
