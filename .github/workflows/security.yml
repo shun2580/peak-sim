@@ -120,9 +120,72 @@ jobs:
       - name: Audit the tool's locked packages
         run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-interaction
 
-      - name: Audit the verification app's locked packages
+      # The locked versions of the verification app are a premise of the benchmarks, so they are held fixed for now and
+      # its advisories only warn. This lasts until the upgrade in issue #2, due before stage 7 of the rollout begins or
+      # 2026-12-31, whichever comes first. The step still fails when the audit did not run to the end, and when it
+      # reports anything besides advisories (an abandoned package, an unreachable repository and so on).
+      - name: Audit the verification app's locked packages (advisories only warn)
         if: ${{ !cancelled() }}
-        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-interaction --working-dir=fixtures/laravel-app
+        env:
+          UPGRADE_ISSUE: '2'
+          UPGRADE_DUE: before stage 7 of the rollout begins or 2026-12-31, whichever comes first
+        run: |
+          report="$RUNNER_TEMP/audit-app.json"
+          status=0
+          docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-interaction --format=json --working-dir=fixtures/laravel-app >"$report" || status=$?
+          # -I keeps the checked-out tree off the module path.
+          python3 -I - "$report" "$status" <<'PY'
+          import json
+          import os
+          import sys
+
+          path, status = sys.argv[1], int(sys.argv[2])
+
+
+          def stop(why):
+              print(f"::error::the audit of the verification app {why}")
+              sys.exit(1)
+
+
+          def clean(value):
+              return " ".join(str(value).split())
+
+
+          # composer audit exits with 0 or 1 once it has a report. Anything else means that there is none.
+          if status not in (0, 1):
+              stop(f"did not run to the end (exit status {status})")
+          try:
+              with open(path, encoding="utf-8") as handle:
+                  report = json.load(handle)
+              rows = []
+              for package, group in (report["advisories"] or {}).items():
+                  for item in group.values() if isinstance(group, dict) else group:
+                      ident = item["cve"] or item["advisoryId"]
+                      rows.append((clean(package), clean(item["severity"] or "not reported"), clean(ident), clean(item["title"])))
+              others = sorted(key for key, value in report.items() if value and key not in ("advisories", "ignored-advisories"))
+          except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+              stop(f"gave no readable report (exit status {status}, {type(error).__name__})")
+
+          for row in rows:
+              print("- " + " | ".join(row))
+          if others:
+              stop("reported more than advisories: " + clean(", ".join(others)))
+          if (status == 1) != bool(rows):
+              stop(f"ended with exit status {status} but lists {len(rows)} advisories")
+
+          packages = [row[0] for row in rows]
+          counted = f"{len(rows)} known advisories in {len(set(packages))} locked packages of fixtures/laravel-app"
+          note = f"issue #{os.environ['UPGRADE_ISSUE']}, due {os.environ['UPGRADE_DUE']}"
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"### Verification app dependencies\n\n{counted}.\n")
+              if rows:
+                  summary.write(f"\nWarning only until the upgrade is done: {note}.\n")
+                  summary.write("\n| Package | Advisories |\n| --- | --- |\n")
+                  for package in sorted(set(packages)):
+                      summary.write(f"| `{package}` | {packages.count(package)} |\n")
+          if rows:
+              print(f"::warning title=Verification app dependencies::{counted}. Warning only until the upgrade is done: {note}.")
+          PY
 
   workflows:
     name: workflows (actionlint and zizmor)
