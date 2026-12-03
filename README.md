@@ -29,6 +29,8 @@ Latest run of each test. Figures are copied from the records named in the summar
 | B | BookStack | 180,000 rows (sixth round) | **Pass at the goal.** Mean utilization difference 0.866 points (the naive estimate: 33.351); "over 80% or not" right at 37 of 37 steps; predicted limit rate within ±10% in 5 of 5 scenarios (−1.43% to −4.36%, all slightly low) |
 | B | Bagisto | 190,000 rows | **Could not be decided.** The application's container ran out of memory at the seventh step of the first scenario, before the database came near its limit |
 
+The past measurements of the verification app were made with Laravel 13.39.0; its locked packages have been upgraded since.
+
 Failures that came before the passes were kept: A failed on BookStack three times (rows examined 15 of 23, 22 of 34, 24 of 33) before it passed, and B failed in its first round, was undecidable in its third, and reached the goal in its sixth only after the load tool, the mark for the application's limits and the warm-up had been changed. The sixth round is not a result of one fixed method run six times.
 
 ## Limits
