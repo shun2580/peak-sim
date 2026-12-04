@@ -2,8 +2,13 @@
 # it). Built on the ordinary network (the build needs the internet: the base image from Docker Hub and the Debian mirror
 # the official image already uses); RUN time is on the internal network only. Used for the app and for the DB-building
 # container, so both run the same PHP.
+# One stage for each PHP line, so that every base image is pinned by digest; only the one PHP_VERSION names is
+# pulled and built.
 ARG PHP_VERSION=8.3
-FROM php:${PHP_VERSION}-fpm
+FROM php:8.2-fpm@sha256:b789ee125de007c940c0165ffbd188665ce52cdb6a85a75ee9e8f185e2824ca2 AS php-8.2
+FROM php:8.3-fpm@sha256:f4156d29d5d5926242b563ae311a493b2718154d3030335564a3078638a9793c AS php-8.3
+FROM php:8.4-fpm@sha256:89598ce2b089ebe8dd3772f7188a2d47300145fbcea6578de2db96c8e8f026bb AS php-8.4
+FROM php-${PHP_VERSION}
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libzip-dev libicu-dev libpng-dev libjpeg-dev libfreetype6-dev \

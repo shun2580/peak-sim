@@ -35,6 +35,23 @@ docker compose -p peak-sim-t down -v
 - `-p <name>` gives the stack its own containers, network and database volume, so parallel runs do not collide. Pick any name.
 - `composer.lock` resolves on both PHP lines. Do not call the fixture app's `artisan` from the tool's tests on PHP 8.2: the fixture app is Laravel 13 and needs PHP 8.3+. The tool reads the pre-exported JSON in `fixtures/artisan-export/` instead.
 
+## Pinned images and dependency checks
+
+Every image a Dockerfile or a compose file takes from a registry is written as `name:tag@sha256:<digest>`. The three
+Dockerfiles have one pinned stage for each PHP line (8.2, 8.3, 8.4) and `PHP_VERSION` selects one; another line needs a
+stage of its own. To move a pin, take the digest of the tag from `docker buildx imagetools inspect <name:tag>` and
+change it everywhere the reference is written, the shell scripts under `poc/lab/tests/` included.
+
+```bash
+bash scripts/ci/check-image-pins.sh                         # every reference has a digest
+bash scripts/ci/audit-npm.sh --dir=fixtures/laravel-app     # npm audit of the lock file (high and critical fail)
+bash scripts/ci/scan-images.sh                              # Grype over all the images (Critical with a fix fails)
+bash scripts/ci/scan-images.sh --image=<reference>          # one image only
+```
+
+The lock file `fixtures/laravel-app/package-lock.json` is committed. After a change of `package.json`, write it again
+with `npm install --package-lock-only --ignore-scripts` in the Node.js image that `scripts/ci/audit-npm.sh` names.
+
 ## Exporting artisan output (once, on PHP 8.3)
 
 `docker/export-artisan.sh` runs the fixture app's `route:list --json` and `model:show <Model> --json` and writes them to `fixtures/artisan-export/`. Run it on PHP 8.3 with its own stack, then commit the JSON.
