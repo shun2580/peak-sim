@@ -13,6 +13,7 @@
 /fixtures/laravel-app/composer.json            @shun2580
 /fixtures/laravel-app/composer.lock            @shun2580
 /fixtures/laravel-app/package.json             @shun2580
+/fixtures/laravel-app/package-lock.json        @shun2580
 
 # The scripts CI runs to compare the output before and after a dependency change
 /scripts/ci/                                   @shun2580
