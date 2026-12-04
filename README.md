@@ -67,3 +67,5 @@ peak-sim analyze <app-root> [options]
 An `unknown` in the output means the static analysis could not follow the code; it is not a statement that the route is safe. The output format is described in [`docs/output-schema.md`](docs/output-schema.md).
 
 The tool does not connect to a production environment or modify the application it reads.
+
+<!-- Trial of a required status check source. -->
