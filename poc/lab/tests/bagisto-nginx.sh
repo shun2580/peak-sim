@@ -19,7 +19,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lab="$(cd "$here/.." && pwd)"
 repo="$(cd "$lab/../.." && pwd)"
-nginx_image="${NGINX_IMAGE:-nginx:1.28-alpine}"
+nginx_image="${NGINX_IMAGE:-nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236}"
 
 passed=0; failed=0; skipped=0
 pass() { passed=$((passed + 1)); printf 'ok   %s\n' "$1"; }

@@ -26,7 +26,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 lab="$(cd "$here/.." && pwd)"
 repo="$(cd "$lab/../.." && pwd)"
 php_image="${PEAK_DEV_IMAGE:-peak-sim-php-dev:8.3}"
-k6_image="grafana/k6:${K6_VERSION:-2.3.0}"
+k6_image="grafana/k6:${K6_VERSION:-2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8}"
 cpuset="${PEAK_DEV_CPUSET:-12-15}"
 old_commit="5e88409"   # the last commit before section 7.4.3's change of the load script
 

@@ -45,7 +45,7 @@ x-lab-env: &lab-env
 services:
   # The service name is `measure-db` because the guard (DbGuard) allows no other host name.
   measure-db:
-    image: mysql:8.4.7
+    image: mysql:8.4.7@sha256:0426ec38c7a10aa45ba383887df7878f74ee70e2fd589c7b69207f3577901903
     container_name: ${PEAK_LAB_PREFIX:-peak-lab}-db
     networks: [lab-internal]
     cpus: 2
@@ -118,7 +118,7 @@ services:
     command: ["php-fpm", "--nodaemonize"]
 
   lab-web:
-    image: nginx:1.28-alpine
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
     container_name: ${PEAK_LAB_PREFIX:-peak-lab}-web
     networks:
       lab-internal:
@@ -139,7 +139,7 @@ services:
     entrypoint: ["nginx", "-g", "daemon off;"]
 
   lab-k6:
-    image: grafana/k6:${K6_VERSION:-2.3.0}
+    image: grafana/k6:${K6_VERSION:-2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8}
     container_name: ${PEAK_LAB_PREFIX:-peak-lab}-k6
     networks: [lab-internal]
     cpus: 2
