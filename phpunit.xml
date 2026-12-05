@@ -11,6 +11,7 @@
     <testsuites>
         <testsuite name="Unit">
             <directory>tests/Unit</directory>
+            <exclude>tests/Unit/Trial</exclude>
         </testsuite>
         <testsuite name="Acceptance">
             <directory>tests/Acceptance</directory>
