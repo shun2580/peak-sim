@@ -1,0 +1,20 @@
+name: v2-trial
+
+# A probe: neither this file nor the job writes `permissions`, so the token gets the repository's default.
+# The job succeeds only if that default lets it write a commit status. It is expected to fail.
+on:
+  push:
+    branches: [ctr-17-v2-token]
+
+jobs:
+  status:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Try to write a commit status with the default token
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -d '{"state":"success","context":"trial-default-permissions"}')
+          echo "::notice title=status write::HTTP $code"
+          [ "$code" = 201 ]
