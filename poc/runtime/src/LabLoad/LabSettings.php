@@ -34,7 +34,7 @@ final class LabSettings
             'nginx_fastcgi_read_timeout' => self::nginxReadTimeout($nginxConfig),
             'k6_request_timeout' => $k6Timeout,
             'k6_request_timeout_note' => $k6Timeout === null
-                ? 'not given: the load tool used its own default (60 s for k6 2.3.0)'
+                ? 'not given: the load tool used its own default (60 s for k6 2.4.0)'
                 : 'given to every request of the step (REQUEST_TIMEOUT)',
         ];
     }
