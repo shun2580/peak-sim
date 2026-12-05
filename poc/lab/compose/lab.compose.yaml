@@ -118,7 +118,7 @@ services:
     command: ["php-fpm", "--nodaemonize"]
 
   lab-web:
-    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    image: nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     container_name: ${PEAK_LAB_PREFIX:-peak-lab}-web
     networks:
       lab-internal:
@@ -139,7 +139,7 @@ services:
     entrypoint: ["nginx", "-g", "daemon off;"]
 
   lab-k6:
-    image: grafana/k6:${K6_VERSION:-2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8}
+    image: grafana/k6:${K6_VERSION:-2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276}
     container_name: ${PEAK_LAB_PREFIX:-peak-lab}-k6
     networks: [lab-internal]
     cpus: 2

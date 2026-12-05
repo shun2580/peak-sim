@@ -158,8 +158,8 @@ One network, `internal: true`, no published port. Container names are fixed so t
 | --- | --- | --- | --- |
 | `peak-lab-db` (host name `measure-db`) | `mysql:8.4.7` | 2 (cores 0-1) | the database. The statistics' automatic recalculation is left at its default. The buffer pool (2 GB) holds every database of the scenarios |
 | `peak-lab-app` | `peak-lab-php` (built here from `php:8.3-fpm`) | 6 (cores 2-7, shared with the web server; the Bagisto lab: 10, cores 2-7,12-15) | php-fpm, 16 static workers (the same pool file in both labs), opcache on |
-| `peak-lab-web` (alias `lab-web`) | `nginx:1.28-alpine` | cores 2-7 (the Bagisto lab: 2-7,12-15, the app's) | `http://lab-web:8080` to the app's entry script; `:8081/__lab/status` (a counter of requests) and `/__lab/health` |
-| `peak-lab-k6` | `grafana/k6:2.3.0` | 2 (cores 8-9) | idle; `docker exec peak-lab-k6 k6 run /load/<script>.js` |
+| `peak-lab-web` (alias `lab-web`) | `nginx:1.30.8-alpine` | cores 2-7 (the Bagisto lab: 2-7,12-15, the app's) | `http://lab-web:8080` to the app's entry script; `:8081/__lab/status` (a counter of requests) and `/__lab/health` |
+| `peak-lab-k6` | `grafana/k6:2.4.0` | 2 (cores 8-9) | idle; `docker exec peak-lab-k6 k6 run /load/<script>.js` |
 | `peak-lab-tools` | `peak-lab-php` | cores 10-11 | builds databases; not part of the load |
 
 The database's CPU time is read from its own cgroup: `docker exec peak-lab-db cat /sys/fs/cgroup/cpu.stat` (`usage_usec`).
