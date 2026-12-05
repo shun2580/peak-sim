@@ -161,7 +161,7 @@ Nov 1, 2026
 | `loop_depth` | int | その位置を囲むループの段数(参考表示)。 |
 | `scenario` | array | キャッシュのどちら側の話か。`[{"cache": <整数>, "side": "miss" または "hit"}, ...]`。`cache` は `Cache::remember` の呼び出しを区別する整数(ファイルと位置のハッシュ。同じ呼び出しには同じ値)。キャッシュと無関係なら空配列。 |
 
-gap は、`affects` に書かれた軸を `unknown` にする。同じ場所・コード・メッセージの gap は1つにまとめ、場所・コード・メッセージの順で並べる。
+gap は、`affects` に書かれた軸を `unknown` にする。場所・コード・`affects`・`loop_depth`・`scenario`・メッセージがすべて同じ gap は1つにまとめ、場所・コードの順で並べる。
 
 ### 7.2 assumptions の要素
 
