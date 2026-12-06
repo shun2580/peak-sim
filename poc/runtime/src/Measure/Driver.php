@@ -55,7 +55,7 @@ final class Driver
     /** Where the per-statement record of one (route, scale) goes: one file per route and scale, named from the route. */
     public static function tapFile(string $dir, string $method, string $route, int $scale): string
     {
-        return rtrim($dir, '/') . '/' . substr(sha1($method . ' ' . $route), 0, 12) . '-s' . $scale . '.jsonl';
+        return rtrim($dir, '/') . '/' . substr(hash('sha256', $method . ' ' . $route), 0, 12) . '-s' . $scale . '.jsonl';
     }
 
     /**

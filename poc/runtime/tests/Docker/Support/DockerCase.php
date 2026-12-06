@@ -109,11 +109,11 @@ abstract class DockerCase extends TestCase
         foreach ($items as $item) {
             $path = $item->getPathname();
             $relative = substr($path, strlen($root));
-            $hash = str_starts_with($relative, '/vendor/') || !$item->isFile() ? '-' : md5_file($path);
+            $hash = str_starts_with($relative, '/vendor/') || !$item->isFile() ? '-' : hash_file('sha256', $path);
             $lines[] = $relative . ' ' . $item->getSize() . ' ' . $item->getMTime() . ' ' . $hash;
         }
         sort($lines);
 
-        return md5(implode("\n", $lines)) . ' ' . count($lines);
+        return hash('sha256', implode("\n", $lines)) . ' ' . count($lines);
     }
 }

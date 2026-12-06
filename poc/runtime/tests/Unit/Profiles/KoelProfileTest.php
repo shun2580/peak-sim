@@ -320,8 +320,11 @@ final class KoelProfileTest extends TestCase
             return null;
         }
         $plain = openssl_decrypt($payload['value'], 'aes-256-cbc', $key, 0, (string) base64_decode($payload['iv'], true));
+        if ($plain === false) {
+            return null;
+        }
 
-        return $plain === false ? null : $plain;
+        return $plain;
     }
 
     public function test_with_the_runs_app_key_each_login_gets_an_api_key_stored_encrypted_and_hashed_the_way_the_app_reads_it(): void

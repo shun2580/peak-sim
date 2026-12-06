@@ -30,7 +30,7 @@ use PhpParser\ParserFactory;
  */
 final class QueryWalker
 {
-    private const NAMESPACE = 'App\\Models\\';
+    private const MODELS_NAMESPACE = 'App\\Models\\';
 
     public readonly FakeEvalContext $fake;
     public readonly RecordingContext $ctx;
@@ -190,7 +190,7 @@ final class QueryWalker
     {
         return match ($name) {
             'DB' => 'Illuminate\\Support\\Facades\\DB',
-            default => str_contains($name, '\\') ? ltrim($name, '\\') : self::NAMESPACE . $name,
+            default => str_contains($name, '\\') ? ltrim($name, '\\') : self::MODELS_NAMESPACE . $name,
         };
     }
 

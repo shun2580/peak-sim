@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PeakSim\Runtime\Tests\Docker;
 
+use PeakSim\Runtime\Capture\CaptureBuilder;
 use PeakSim\Runtime\Measure\RouteTask;
 use PeakSim\Runtime\Route\RouteSpec;
 
@@ -67,7 +68,7 @@ final class ExplainScriptDockerTest extends StackTestCase
     private static function capture(array $types, string $route = 'GET /ok/eager'): string
     {
         $statementTypes = array_map(static fn (array $t): array => [
-            'id' => 's' . substr(sha1($t[0]), 0, 10), 'kind' => $t[1], 'pattern' => $t[0],
+            'id' => CaptureBuilder::statementId($t[0]), 'kind' => $t[1], 'pattern' => $t[0],
             'representative' => ['scale' => 10000, 'at_representative_scale' => true, 'sql' => $t[0], 'bindings' => $t[2]],
         ], $types);
         $file = self::$work . '/capture-' . self::randomHex(3) . '.json';
