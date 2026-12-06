@@ -62,7 +62,7 @@ final class GeneratorPlanner implements DataPlanner
         $mPer = self::bare($spec->static['m_per'] ?? null);
         $hasM = $mTable !== null && $mPer !== null && !in_array($mTable, $nTables, true);
         $shape = [$nTables, $hasM ? $mTable : null, $hasM ? $mPer : null];
-        $nTag = 't' . substr(md5(json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);
+        $nTag = 't' . substr(hash('sha256', json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);
 
         $points = [];
         foreach ([0, ...$scales] as $n) {
@@ -71,7 +71,7 @@ final class GeneratorPlanner implements DataPlanner
         $sweeps = [new Sweep('N', $points)];
 
         if ($hasM) {
-            $mTag = 'm' . substr(md5(json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);
+            $mTag = 'm' . substr(hash('sha256', json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);
             $sweeps[] = new Sweep('M', array_map(
                 fn (int $m): DatabasePoint => new DatabasePoint($mTag, $m, $this->targeted($nTables, $mTable, $mPer, self::M_FIXED_N, $m)),
                 self::M_SCALES,
@@ -86,7 +86,7 @@ final class GeneratorPlanner implements DataPlanner
     {
         $nTables = array_values(array_unique($this->sharedNTables ?? []));
         sort($nTables, SORT_STRING);
-        $tag = 'u' . substr(md5(json_encode($nTables, JSON_THROW_ON_ERROR)), 0, 6);
+        $tag = 'u' . substr(hash('sha256', json_encode($nTables, JSON_THROW_ON_ERROR)), 0, 6);
 
         return new Sweep('N', array_map(
             fn (int $n): DatabasePoint => new DatabasePoint($tag, $n, $this->targeted($nTables, null, null, $n, 0)),

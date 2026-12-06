@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "limit": 119,
-  "timestamp": "2026-12-06T05:08:41Z",
+  "limit": 113,
+  "timestamp": "2026-12-06T12:39:51Z",
   "debts": [
     {
       "rule": "rules.php.lang.security.exec-use",
@@ -567,36 +567,6 @@
       "rule": "rules.php.lang.security.unlink-use",
       "path": "tests/Unit/SyntheticApp/GenerateTest.php",
       "code": "$file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/src/Measure/GeneratorPlanner.php",
-      "code": "$nTag = 't' . substr(md5(json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/src/Measure/GeneratorPlanner.php",
-      "code": "$mTag = 'm' . substr(md5(json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/src/Measure/GeneratorPlanner.php",
-      "code": "$tag = 'u' . substr(md5(json_encode($nTables, JSON_THROW_ON_ERROR)), 0, 6);"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "tests/Acceptance/MetamorphicSelfTest.php",
-      "code": "$before = md5(implode('', array_map('md5_file', self::appFiles())));"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "tests/Acceptance/MetamorphicSelfTest.php",
-      "code": "$this->assertSame($before, md5(implode('', array_map('md5_file', self::appFiles()))));"
-    },
-    {
-      "rule": "semgrep.syntax-error",
-      "path": "tests/Unit/Engine/LoopsTest.php",
-      "code": "}"
     }
   ]
 }

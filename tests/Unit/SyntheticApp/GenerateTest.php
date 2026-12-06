@@ -206,7 +206,7 @@ final class GenerateTest extends TestCase
         $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, RecursiveDirectoryIterator::SKIP_DOTS));
         foreach ($it as $file) {
             if ($file->isFile()) {
-                $digest[substr($file->getPathname(), strlen($root) + 1)] = sha1_file($file->getPathname());
+                $digest[substr($file->getPathname(), strlen($root) + 1)] = hash_file('sha256', $file->getPathname());
             }
         }
         ksort($digest);

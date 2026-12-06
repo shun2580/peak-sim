@@ -61,13 +61,13 @@ final class MetamorphicSelfTest extends TestCase
     /** The fixture itself is never touched. */
     public function testApplyingScenariosLeavesTheFixtureAlone(): void
     {
-        $before = md5(implode('', array_map('md5_file', self::appFiles())));
+        $before = hash('sha256', implode('', array_map(static fn (string $file): string => hash_file('sha256', $file), self::appFiles())));
         foreach (MetamorphicScenarios::all() as $scenario) {
             $copy = $this->copies[] = MiniAppWorkspace::copyApp(MiniAppWorkspace::fixtureApp(), 'self');
             MetamorphicScenarios::apply($scenario, $copy);
         }
 
-        $this->assertSame($before, md5(implode('', array_map('md5_file', self::appFiles()))));
+        $this->assertSame($before, hash('sha256', implode('', array_map(static fn (string $file): string => hash_file('sha256', $file), self::appFiles()))));
     }
 
     /** An 'unrelated' scenario must say 'same'; worse/better ones must name an axis or a check (no scenario is a no-op). */

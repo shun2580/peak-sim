@@ -170,13 +170,19 @@ final class CaptureBuilder
         }
 
         return [
-            'id' => 's' . substr(sha1($pattern), 0, 10),
+            'id' => self::statementId($pattern),
             'kind' => $kind,
             'pattern' => $pattern,
             'representative' => self::representative($byScale, $captured, $representative),
             'per_scale' => $perScale,
             'count_fit' => self::fit($series, $captured),
         ];
+    }
+
+    /** The label of a statement type in the capture: `s` and the first 10 hexadecimal characters of the sha1 of the pattern. */
+    public static function statementId(string $pattern): string
+    {
+        return 's' . substr(sha1($pattern), 0, 10);
     }
 
     /**

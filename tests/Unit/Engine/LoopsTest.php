@@ -116,7 +116,8 @@ final class LoopsTest extends EngineCase
                     }
                 }
             }
-            PHP], 'App\Http\Controllers\C');
+            PHP
+            ], 'App\Http\Controllers\C');
 
         self::assertSame([], $summary->gaps);
         self::assertSame([], $this->events($summary)[0]->frames);
@@ -137,7 +138,8 @@ final class LoopsTest extends EngineCase
                     }
                 }
             }
-            PHP], 'App\Http\Controllers\C');
+            PHP
+            ], 'App\Http\Controllers\C');
 
         self::assertSame([GapCode::LOOP_SOURCE_UNKNOWN], $this->gapCodes($summary));
         self::assertSame([], $this->events($summary)[0]->frames, 'no frame is invented for a loop of unknown size');
@@ -159,7 +161,8 @@ final class LoopsTest extends EngineCase
                     return $sum;
                 }
             }
-            PHP], 'App\Http\Controllers\C');
+            PHP
+            ], 'App\Http\Controllers\C');
 
         self::assertSame([], $summary->gaps);
     }
@@ -288,7 +291,8 @@ final class LoopsTest extends EngineCase
                     });
                 }
             }
-            PHP]);
+            PHP
+            ]);
         $engine = new Engine(
             new AppSourceIndex($app->root),
             new FakeModelCatalog(['App\Models\Order' => ['table' => 'orders', 'relations' => ['customer' => ['App\Models\Customer', false]]], 'App\Models\Customer' => ['table' => 'customers']]),
@@ -341,7 +345,8 @@ final class LoopsTest extends EngineCase
                     });
                 }
             }
-            PHP]);
+            PHP
+            ]);
         $engine = new Engine(
             new AppSourceIndex($app->root),
             new FakeModelCatalog(['App\Models\Order' => ['table' => 'orders']]),

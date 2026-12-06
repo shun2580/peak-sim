@@ -38,7 +38,7 @@ final class ExplainRun
                 $out[] = ['route' => $s['route'], 'id' => $s['id'], 'plan' => null, 'unavailable' => 'not_explainable_kind: ' . ($s['kind'] !== '' ? $s['kind'] : 'unknown')];
                 continue;
             }
-            $hash = sha1($s['sql'] . "\0" . json_encode($s['bindings'], JSON_INVALID_UTF8_SUBSTITUTE));
+            $hash = hash('sha256', $s['sql'] . "\0" . json_encode($s['bindings'], JSON_INVALID_UTF8_SUBSTITUTE));
             $asked[$hash] ??= $sender->explain($s['sql'], $s['bindings']);
             $answer = $asked[$hash];
             $out[] = ['route' => $s['route'], 'id' => $s['id'], 'plan' => $answer->plan, 'unavailable' => $answer->unavailable];

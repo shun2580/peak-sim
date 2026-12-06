@@ -2,15 +2,6 @@
   "version": 1,
   "exceptions": [
     {
-      "rule": "rules.php.lang.security.injection.echoed-request",
-      "path": "poc/lab/diagnosis/ini-probe.php",
-      "code": "echo \"\\n\" . json_encode(['mode' => $mode, 'ended_by_the_limit' => (error_get_last()['message'] ?? '') !== '' && str_contains((string) (error_get_last()['message'] ?? ''), 'Maximum execution time'), 'wall_s' => round(microtime(true) - $t0, 2), 'cpu_s' => round($cpu, 2)]);",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "The text echoed is json_encode() of an array whose only request-derived value is $mode, and $mode is reached only when it equals 'sleep' or 'spin'; every other value is a number measured in the script.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
       "rule": "rules.php.lang.security.exec-use",
       "path": "benchmarks/real-apps/score.php",
       "code": "exec('git -C ' . escapeshellarg($path) . ' rev-parse HEAD 2>/dev/null', $out, $code);",
@@ -56,15 +47,6 @@
       "timestamp": "2026-12-06T05:08:41Z"
     },
     {
-      "rule": "rules.php.lang.security.audit.openssl-decrypt-validate",
-      "path": "poc/runtime/tests/Unit/Profiles/KoelProfileTest.php",
-      "code": "$plain = openssl_decrypt($payload['value'], 'aes-256-cbc', $key, 0, (string) base64_decode($payload['iv'], true));",
-      "status": "not_affected",
-      "justification": "inline_mitigations_already_exist",
-      "impact_statement": "The test helper that decrypts a stored Laravel-style payload first checks the MAC with hash_equals(hash_hmac('sha256', ...)) (line 319) and checks the result of openssl_decrypt() on the next line (`$plain === false ? null : $plain`).",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
       "rule": "rules.php.lang.security.unlink-use",
       "path": "poc/runtime/src/Boot/ScratchDir.php",
       "code": "@unlink($item->getPathname());",
@@ -85,56 +67,11 @@
     {
       "rule": "rules.php.lang.security.weak-crypto",
       "path": "poc/runtime/src/Capture/CaptureBuilder.php",
-      "code": "'id' => 's' . substr(sha1($pattern), 0, 10),",
+      "code": "return 's' . substr(sha1($pattern), 0, 10);",
       "status": "not_affected",
       "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "'id' is 's' plus 10 hex characters of sha1($pattern): a short label of a statement pattern, not a secret or a signature. Its value is fixed by the committed test vectors and the capture format document, so changing the hash would break recorded captures.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/src/Explain/ExplainRun.php",
-      "code": "$hash = sha1($s['sql'] . \"\\0\" . json_encode($s['bindings'], JSON_INVALID_UTF8_SUBSTITUTE));",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "$hash is only the key of the in-memory array $asked, used so that EXPLAIN is not asked twice for the same statement and bindings; it is never stored, sent or compared with a value from outside.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/src/Measure/Driver.php",
-      "code": "return rtrim($dir, '/') . '/' . substr(sha1($method . ' ' . $route), 0, 12) . '-s' . $scale . '.jsonl';",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "tapFile() names the record file of one (route, scale) in the tap directory from 12 hex characters of sha1(method . ' ' . route); the name is a label, not a secret, and no check of identity depends on it. A fix to sha256 is possible if no recorded result keeps the old name.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/tests/Docker/ExplainScriptDockerTest.php",
-      "code": "'id' => 's' . substr(sha1($t[0]), 0, 10), 'kind' => $t[1], 'pattern' => $t[0],",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "The test builds the same label as CaptureBuilder.php:173 ('s' plus 10 hex characters of sha1) so that its input matches what the product produces; it has to stay sha1 while the product label does.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/tests/Docker/Support/DockerCase.php",
-      "code": "$hash = str_starts_with($relative, '/vendor/') || !$item->isFile() ? '-' : md5_file($path);",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "snapshot() lists path, size, mtime and md5_file() of every test-made file outside vendor, so that a test can see whether a run changed a file; both snapshots are of the same local directory.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "poc/runtime/tests/Docker/Support/DockerCase.php",
-      "code": "return md5(implode(\"\\n\", $lines)) . ' ' . count($lines);",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "The same snapshot() returns md5 of the joined lines plus the line count, one string that a test compares before and after a run; nothing outside the test reads it.",
-      "timestamp": "2026-12-06T05:08:41Z"
+      "impact_statement": "statementId() gives the capture label only: 's' plus 10 hex characters of sha1($pattern), a short label of a statement pattern, not a secret or a signature. Its value is fixed by the committed test vectors and the capture format document, so changing the hash would break recorded captures.",
+      "timestamp": "2026-12-06T12:39:51Z"
     },
     {
       "rule": "rules.php.lang.security.weak-crypto",
@@ -143,24 +80,6 @@
       "status": "not_affected",
       "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
       "impact_statement": "The Subsonic API defines the token of its token login as md5(apiKey . salt); the test has to send exactly that token to check that the stand-in server accepts it, and sends it only to its own container.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "rules.php.lang.security.weak-crypto",
-      "path": "tests/Unit/SyntheticApp/GenerateTest.php",
-      "code": "$digest[substr($file->getPathname(), strlen($root) + 1)] = sha1_file($file->getPathname());",
-      "status": "not_affected",
-      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
-      "impact_statement": "treeDigest() takes sha1_file() of each generated file so that two generated trees can be compared; equal digests mean the generator is deterministic. It runs only over directories the test made.",
-      "timestamp": "2026-12-06T05:08:41Z"
-    },
-    {
-      "rule": "semgrep.partial-parsing",
-      "path": "tests/Unit/Query/QueryWalker.php",
-      "code": "private const NAMESPACE = 'App\\\\Models\\\\';\n\npublic readonly FakeEvalContext $fake;\npublic readonly RecordingContext $ctx;",
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact_statement": "tests/Unit/Query/QueryWalker.php is a test stand-in that is never shipped. The parser reports PartialParsing on lines 33-36, which hold `private const NAMESPACE = ...;` (a class constant named NAMESPACE, valid PHP that the parser does not read; Semgrep points at line 33 col 13) and two `public readonly` properties. The scan hides any finding in those lines.",
       "timestamp": "2026-12-06T05:08:41Z"
     }
   ]

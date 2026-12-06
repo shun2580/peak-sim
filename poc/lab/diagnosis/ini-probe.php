@@ -15,8 +15,9 @@ declare(strict_types=1);
  */
 
 header('Content-Type: application/json');
-$mode = $_GET['mode'] ?? '';
-if ($mode === 'sleep' || $mode === 'spin') {
+$requested = $_GET['mode'] ?? '';
+$mode = $requested === 'sleep' ? 'sleep' : ($requested === 'spin' ? 'spin' : '');
+if ($mode !== '') {
     ini_set('max_execution_time', '2');
     $t0 = microtime(true);
     $c0 = getrusage();
