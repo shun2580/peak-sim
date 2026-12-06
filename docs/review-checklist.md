@@ -59,7 +59,7 @@ Based on the [OWASP Top 10 of 2025](https://owasp.org/Top10/2025/), narrowed to 
 
 ## Dependencies
 
-CI checks the locked Composer packages for known advisories. The items below are for what a machine cannot judge.
+CI checks the locked Composer and npm packages for known advisories, and the container images for known vulnerabilities: it fails on one of severity Critical with a published fix, unless a statement in [`.github/image-scan.openvex.json`](../.github/image-scan.openvex.json) says that the vulnerability does not affect the image (a statement holds for 90 days from its timestamp). The items below are for what a machine cannot judge.
 
 - **U1 Output before and after.** On a pull request that changes dependency definitions, read the summary of CI's comparison of the output before and after (whether there is a difference, and in which routes and fields), and judge whether the difference is an intended one that the changelog of the upgraded version explains. Reject a difference the changelog does not explain. A difference itself is already failed by CI; one that is meant to pass is named in a file under `scripts/ci/expected-diff/`: check that its text matches the actual difference. If the summary or the changelog cannot be read, the verdict is "cannot decide".
 - **U2 What comes in.** For a new package, image, action, download or package source, and for definitions the comparison does not cover, read what changes and why. Reject one the intent does not need, one from an unexpected source, one added without a fixed version (a version held by a lock file counts as fixed), a change that unpins one, or a lock file change the pull request does not account for.

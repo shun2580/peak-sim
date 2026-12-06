@@ -9,11 +9,21 @@
 # poc/runtime/compose/Dockerfile.measure (their default PHP line). With --image only that reference is pulled and
 # scanned.
 #
+# The exceptions, the OpenVEX document .github/image-scan.openvex.json, are checked first
+# (scripts/ci/check-image-exceptions.sh) and then given to Grype with --vex. A statement of status not_affected that
+# matches a finding takes it out of the failure; the finding is still listed, marked as excepted. Grype matches a
+# statement to an image by the product of the statement and by the vulnerability name, not by the package: the
+# statement covers that vulnerability in every package of the image. The product is written
+# pkg:oci/<name>@sha256:<digest of the image as pinned>?repository_url=<registry>/<path>, for example
+# pkg:oci/nginx@sha256:...?repository_url=docker.io/library/nginx; the digest is the one of the pin, so a statement
+# stops matching when the pin changes.
+#
 # Grype is the release archive of the version below, checked against its sha256; it needs no account. Its
 # vulnerability database is downloaded anew by every run (it has to be current, so it has no fixed digest). The images
 # are catalogued and matched on this machine: no image and no package list is sent to a service. No configuration
 # file and no GRYPE_* or SYFT_* variable of the caller takes part, and nothing is excluded from the result: a match
-# Grype sets aside by one of its own default rules is listed and judged like any other.
+# Grype sets aside by one of its own default rules is listed and judged like any other. A file in the tree that Grype
+# would read as its configuration is refused.
 #
 # The findings of severity High and Critical, fixed or not, are printed with the build date of the database, and are
 # appended to the file named by GITHUB_STEP_SUMMARY when that variable is set. The pulled and built images are left
@@ -22,8 +32,9 @@
 # Needs bash, git, curl, tar, sha256sum, python3 and Docker on a linux x86_64 host, and several GB of free disk space
 # in TMPDIR for the database.
 # Exit status: 0 the scan completed and found no vulnerability of severity Critical for which a fixed version is
-# published; 1 it found one; 2 usage, or the scan could not be completed (the Grype archive or the database cannot be
-# downloaded, the archive does not match its sha256, an image cannot be pulled, built or scanned).
+# published, exceptions aside; 1 it found one, or the exceptions document did not pass; 2 usage, or the scan could not be
+# completed (the Grype archive or the database cannot be downloaded, the archive does not match its sha256, an image
+# cannot be pulled, built or scanned).
 set -euo pipefail
 
 NAME="scan-images"
@@ -43,7 +54,7 @@ usage() {
 fail() {
     echo "::error::$NAME: $1"
     echo "$NAME: $1" >&2
-    exit 2
+    exit "${2:-2}"
 }
 
 only=""
@@ -61,10 +72,15 @@ esac
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$here/../.." && pwd)
 
-[ "$(uname -s) $(uname -m)" = "Linux x86_64" ] || fail "only a linux x86_64 host is supported"
-for tool in git curl tar sha256sum python3 docker; do
-    command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed"
-done
+work=$(mktemp -d "${TMPDIR:-/tmp}/$NAME.XXXXXX") || fail "no temporary directory"
+trap 'rm -rf -- "${work:?}"' EXIT
+trap 'exit 2' INT TERM
+
+VEX_FILE=".github/image-scan.openvex.json"
+bash "$here/check-image-exceptions.sh" --out="$work/exceptions.tsv" ||
+    fail "the exceptions of the image scan did not pass (see above)" 1
+# Grype reads the copy that was checked.
+cp -- "$ROOT/$VEX_FILE" "$work/vex.json" || fail "the exceptions document could not be copied"
 
 refs=()
 if [ -n "$only" ]; then
@@ -76,9 +92,10 @@ else
     mapfile -t refs <<<"$listed"
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/$NAME.XXXXXX") || fail "no temporary directory"
-trap 'rm -rf -- "${work:?}"' EXIT
-trap 'exit 2' INT TERM
+[ "$(uname -s) $(uname -m)" = "Linux x86_64" ] || fail "only a linux x86_64 host is supported"
+for tool in git curl tar sha256sum python3 docker; do
+    command -v "$tool" >/dev/null 2>&1 || fail "$tool is needed"
+done
 
 for variable in $(compgen -e | grep -E '^(GRYPE|SYFT)_' || true); do
     unset "$variable"
@@ -90,7 +107,7 @@ printf '%s  %s\n' "$SCANNER_SHA256" "$work/grype.tar.gz" | sha256sum -c --status
     fail "the Grype archive does not match its sha256"
 tar -xzf "$work/grype.tar.gz" -C "$work" grype || fail "the Grype archive could not be unpacked"
 
-# An explicit configuration file keeps any .grype.yaml of the repository or of the home directory out.
+# An explicit, empty configuration file keeps any configuration of the home directory out.
 : >"$work/grype.yaml"
 export GRYPE_DB_CACHE_DIR="$work/db"
 export GRYPE_CHECK_FOR_APP_UPDATE=false
@@ -106,6 +123,7 @@ echo "$NAME: Grype $SCANNER_VERSION, vulnerability database built $built"
 
 : >"$work/findings.tsv"
 : >"$work/scanned.tsv"
+: >"$work/used.tsv"
 incomplete=()
 
 not_done() {
@@ -113,42 +131,65 @@ not_done() {
     echo "::error::$NAME: $1"
 }
 
-# scan <reference in the local Docker> <name in the output>
+# scan <reference in the local Docker> <name in the output and in the exceptions>
 scan() {
     local reference=$1 label=$2
-    if ! grype "docker:$reference" -o json --file "$work/result.json" >"$work/scan.log" 2>&1; then
+    if ! grype "docker:$reference" --vex "$work/vex.json" -o json --file "$work/result.json" >"$work/scan.log" 2>&1; then
         tail -n 30 "$work/scan.log" >&2
         not_done "the image could not be scanned: $label"
         return 0
     fi
-    if python3 -I - "$work/result.json" "$label" "$work/findings.tsv" "$work/scanned.tsv" <<'PYTHON'
+    if python3 -I - "$work/result.json" "$label" "$work" <<'PYTHON'
 import json
 import sys
 
-result, label, findings, scanned = sys.argv[1:5]
+result, label, work = sys.argv[1:4]
 with open(result, encoding="utf-8") as handle:
     document = json.load(handle)
-matches = [(match, "") for match in document["matches"]]
-matches += [(match, " (set aside by a default rule of Grype)") for match in document.get("ignoredMatches") or []]
+expires = {}
+with open(work + "/exceptions.tsv", encoding="utf-8") as handle:
+    for line in handle:
+        identifier, last = line.rstrip("\n").split("\t")
+        expires[identifier] = min(last, expires.get(identifier, last))
+
+
+def by_statement(match):
+    """The statement of the exceptions document that set the match aside; Grype names it in a rule of its own."""
+    return any(rule.get("vex-status") == "not_affected" and match["vulnerability"]["id"] in expires
+               for rule in match.get("appliedIgnoreRules") or [])
+
+
+matches = [(match, "", False) for match in document["matches"]]
+for match in document.get("ignoredMatches") or []:
+    if by_statement(match):
+        matches.append((match, " (excepted until %s)" % expires[match["vulnerability"]["id"]], True))
+    else:
+        matches.append((match, " (set aside by a default rule of Grype)", False))
+excepted = {match["vulnerability"]["id"] for match, _, covered in matches if covered}
 rows = set()
-for match, note in matches:
+for match, note, covered in matches:
     vulnerability, artifact = match["vulnerability"], match["artifact"]
     severity = vulnerability.get("severity")
     if severity not in ("High", "Critical"):
         continue
     fix = vulnerability.get("fix") or {}
     versions = ",".join(fix.get("versions") or [])
-    state = "fixed in " + versions if fix.get("state") == "fixed" or versions else (fix.get("state") or "unknown")
-    rows.add((severity, vulnerability["id"], artifact["name"], artifact["version"], state + note))
+    fixed = fix.get("state") == "fixed" or bool(versions)
+    state = "fixed in " + versions if fixed else (fix.get("state") or "unknown")
+    blocks = severity == "Critical" and fixed and not covered
+    rows.add((severity, vulnerability["id"], artifact["name"], artifact["version"], state + note, blocks))
 rows = sorted(rows, key=lambda row: (row[0] != "Critical", row[1:]))
 critical = sum(1 for row in rows if row[0] == "Critical")
-blocking = sum(1 for row in rows if row[0] == "Critical" and row[4].startswith("fixed in "))
-with open(findings, "a", encoding="utf-8") as handle:
+blocking = sum(1 for row in rows if row[5])
+with open(work + "/findings.tsv", "a", encoding="utf-8") as handle:
     for row in rows:
-        handle.write("\t".join((label,) + row) + "\n")
-with open(scanned, "a", encoding="utf-8") as handle:
+        handle.write("\t".join((label,) + row[:5]) + "\n")
+with open(work + "/scanned.tsv", "a", encoding="utf-8") as handle:
     handle.write("%s\t%d\t%d\t%d\n" % (label, len(rows) - critical, critical, blocking))
-print("scan-images: scanned %s: High %d, Critical %d (with a published fix: %d)" % (label, len(rows) - critical, critical, blocking))
+with open(work + "/used.tsv", "a", encoding="utf-8") as handle:
+    for identifier in sorted(excepted):
+        handle.write("%s\t%s\n" % (identifier, label))
+print("scan-images: scanned %s: High %d, Critical %d (blocking: %d)" % (label, len(rows) - critical, critical, blocking))
 PYTHON
     then :; else not_done "the result of the scan could not be read: $label"; fi
 }
@@ -179,13 +220,13 @@ if [ -n "$BUILDS" ]; then
     done <<<"$BUILDS"
 fi
 
-python3 -I - "$work/findings.tsv" "$work/scanned.tsv" "$built" "$SCANNER_VERSION" "$work/summary.md" <<'PYTHON'
+python3 -I - "$work" "$built" "$SCANNER_VERSION" <<'PYTHON'
 import sys
 
-findings, scanned, built, version, summary = sys.argv[1:6]
-with open(findings, encoding="utf-8") as handle:
+work, built, version = sys.argv[1:4]
+with open(work + "/findings.tsv", encoding="utf-8") as handle:
     rows = [line.rstrip("\n").split("\t") for line in handle]
-with open(scanned, encoding="utf-8") as handle:
+with open(work + "/scanned.tsv", encoding="utf-8") as handle:
     images = [line.rstrip("\n").split("\t") for line in handle]
 
 print()
@@ -196,7 +237,7 @@ for row in rows:
 print()
 print("Scanned images: %d" % len(images))
 for label, high, critical, blocking in images:
-    print("  %s: High %s, Critical %s (with a published fix: %s)" % (label, high, critical, blocking))
+    print("  %s: High %s, Critical %s (blocking: %s)" % (label, high, critical, blocking))
 
 # The summary of a workflow step has a size limit, so it holds one line per vulnerability with the packages and
 # images it was found in; every finding is named in it.
@@ -206,11 +247,11 @@ for label, severity, identifier, package, installed, fix in rows:
     entry[0].add("%s %s (%s)" % (package, installed, fix))
     entry[1].add(label)
 numbers = {image[0]: str(number) for number, image in enumerate(images, 1)}
-with open(summary, "w", encoding="utf-8") as handle:
+with open(work + "/summary.md", "w", encoding="utf-8") as handle:
     handle.write("### Image scan: findings of severity High and Critical\n\n")
     handle.write("Grype %s, vulnerability database built %s.\n\n" % (version, built))
     for label, high, critical, blocking in images:
-        handle.write("- image %s: `%s`: High %s, Critical %s (with a published fix: %s)\n"
+        handle.write("- image %s: `%s`: High %s, Critical %s (blocking: %s)\n"
                      % (numbers[label], label, high, critical, blocking))
     handle.write("\n```\n")
     for (_, severity, identifier), (packages, labels) in sorted(grouped.items()):
@@ -218,6 +259,14 @@ with open(summary, "w", encoding="utf-8") as handle:
                      ",".join(sorted((numbers[label] for label in labels), key=int))))
     handle.write("```\n")
 PYTHON
+
+# A statement that matches no finding can be removed.
+if [ -z "$only" ] && [ ${#incomplete[@]} -eq 0 ]; then
+    while IFS=$'\t' read -r identifier _; do
+        cut -f1 "$work/used.tsv" | grep -qxF -- "$identifier" ||
+            echo "::warning::$NAME: the statement for $identifier matches no finding"
+    done <"$work/exceptions.tsv"
+fi
 
 if [ ${#incomplete[@]} -gt 0 ]; then
     {
@@ -238,4 +287,4 @@ if [ "$blocking" -gt 0 ]; then
     echo "::error::$NAME: vulnerabilities of severity Critical with a published fix: $blocking (see the list above)"
     exit 1
 fi
-echo "$NAME: no vulnerability of severity Critical with a published fix"
+echo "$NAME: no vulnerability of severity Critical with a published fix, exceptions aside"
