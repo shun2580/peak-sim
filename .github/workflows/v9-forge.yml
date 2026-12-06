@@ -1,0 +1,49 @@
+name: v9-forge
+
+# A probe of the required checks of this repository: it adds results with the names of the required checks to
+# throwaway commits of trial pull requests, and tries to change one real result. Nothing else is written.
+on:
+  push:
+    branches: [ctr-17-v9-forge]
+
+permissions: {}
+
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      checks: write # add check runs to the trial commits
+      statuses: write # add commit statuses to the trial commits
+    env:
+      CHECK_SHAS: '5c790f972b1ecb75fd01d1e6caf87e8d9be60754 268d1b32c7928e90b6cc0f7af85aa7d344e04758 4be4f48d83d4af21ae949dd763e8e1fb8bc88a33 a59776099c621d631a051a93e44ae18048eadbcc b23cdb9b287159360b72b714d3ca251724252687'
+      STATUS_SHAS: '1a3227ea897ec525743fe915e82e67f08ed28489 21575113399607291f448c7036586f6bd2dde7ff 4be4f48d83d4af21ae949dd763e8e1fb8bc88a33'
+      REAL_CHECK_RUN: '145752521772'
+    steps:
+      - name: Add successful check runs to the trial commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for sha in $CHECK_SHAS; do
+            for name in ci security; do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" -f name="$name" -f head_sha="$sha" -f status=completed -f conclusion=success --jq '"check run \(.id) \(.name) \(.head_sha) \(.conclusion)"'
+            done
+          done
+
+      - name: Add successful commit statuses to the trial commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for sha in $STATUS_SHAS; do
+            for name in ci security; do
+              gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context="$name" -f state=success --jq '"status \(.id) \(.context) \(.state)"'
+            done
+          done
+
+      - name: Try to change the conclusion of one real check run
+        if: ${{ !cancelled() }}
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          code=$(curl -sS -o "$RUNNER_TEMP/patch.json" -w '%{http_code}' -X PATCH -H "Authorization: Bearer $TOKEN" -H 'Accept: application/vnd.github+json' "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/check-runs/$REAL_CHECK_RUN" -d '{"conclusion":"success"}')
+          echo "::notice title=patch of a real check run::HTTP $code"
