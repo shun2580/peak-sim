@@ -1,0 +1,602 @@
+{
+  "version": 1,
+  "limit": 119,
+  "timestamp": "2026-12-06T05:08:41Z",
+  "debts": [
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Docker/StackTestCase.php",
+      "code": "$process = proc_open(\n$command,\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$pipes,\nnull,\narray_merge(self::inheritedEnv(), static::$stackEnv, $env),\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Docker/Support/DockerCase.php",
+      "code": "$process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(getenv(), $env));"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Docker/TimedOutStatementDockerTest.php",
+      "code": "return proc_open([PHP_BINARY, self::SCRIPT, '--scale=' . $scale], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['PEAK_MEASURE_DB_TAG' => self::TAG] + self::env('sleep'));"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Docker/VarianceRunDockerTest.php",
+      "code": "$process = proc_open(\n['bash', self::runtimeDir() . '/bin/variance-watch', '--db-name=' . $db, '--out-dir=' . $dir, '--done-file=' . $dir . '/done', '--notify=' . self::$work . '/notify.sh', '--interval=1', ...$options],\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$pipes,\nnull,\narray_merge(self::envOf(), static::$stackEnv),\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Docker/VarianceRunDockerTest.php",
+      "code": "$sleeper = proc_open(\n['docker', 'compose', '-p', static::$project, '-f', self::runtimeDir() . '/compose/measure.compose.yaml', 'exec', '-T', '-e', 'MYSQL_PWD=' . static::$stackEnv['PEAK_MEASURE_DB_ROOT_PASSWORD'], 'measure-db', 'mysql', '-uroot', '-D', $db, '-e', 'SELECT SLEEP(14)'],\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$sleeperPipes,\nnull,\nself::envOf(),\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Boot/AppBooterAppKeyTest.php",
+      "code": "$process = proc_open([PHP_BINARY, '-r', $code], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Capture/CaptureScriptUsageTest.php",
+      "code": "$process = proc_open(['bash', self::script(), ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, [\n'PATH' => '/usr/bin:/bin', 'HOME' => sys_get_temp_dir(), 'PEAK_OUT_DIR' => sys_get_temp_dir() . '/peak-capture-usage-test',\n]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Compose/MeasuredDatabaseKeptTest.php",
+      "code": "$process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Compose/PhpImageOverrideTest.php",
+      "code": "$process = proc_open(['bash', self::runtimeDir() . '/bin/stack', ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge([\n'PATH' => $this->dir . '/bin:/usr/bin:/bin',\n'HOME' => $this->dir,\n'PEAK_OUT_DIR' => $this->dir . '/out',\n'FAKE_DOCKER_LOG' => $this->log,\n], $env));"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Compose/PhpImageOverrideTest.php",
+      "code": "$process = proc_open(['bash', '-c', $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, [\n'PATH' => $this->dir . '/bin:/usr/bin:/bin', 'HOME' => $this->dir, 'PEAK_OUT_DIR' => $this->dir . '/out',\n'FAKE_DOCKER_LOG' => $this->log, 'PEAK_PHP_IMAGE' => 'peak-measure-php-koel:8.3', 'FAKE_IMAGE_EXISTS' => '1',\n]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Compose/StackTeardownTest.php",
+      "code": "$process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Explain/ExplainScriptUsageTest.php",
+      "code": "$process = proc_open(['bash', self::script(), ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['PATH' => '/usr/bin:/bin', 'HOME' => sys_get_temp_dir()]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/LadderCliTest.php",
+      "code": "$p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/LadderScaleFromPredictionTest.php",
+      "code": "$p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/LoadToolsCliTest.php",
+      "code": "$p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/SentCountTest.php",
+      "code": "$p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/SentCountTest.php",
+      "code": "$p = proc_open([PHP_BINARY, __DIR__ . '/../../../../lab/load/ladder.php', 'reread', '--dir=/no/such/dir'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "$p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "$p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationScenarioTest.php",
+      "code": "$process = proc_open(\n[PHP_BINARY, __DIR__ . '/../../../../lab/scenarios/make-calibration-scenario.php', ...$args],\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$pipes,\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabScore/LadderFifteenStepsTest.php",
+      "code": "$proc = proc_open([PHP_BINARY, $script, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/LabScore/ScoreLadderCommandTest.php",
+      "code": "$proc = proc_open([PHP_BINARY, $script, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Measure/MeasureScriptAppKeyTest.php",
+      "code": "$process = proc_open(['bash', '-c', $m[1] . \"\\n\" . 'peak_app_key_for_run \"$1\"', 'bash', $runId], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, ['PATH' => '/usr/bin:/bin']);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Measure/MeasureScriptUsageTest.php",
+      "code": "$process = proc_open(['bash', self::script(), ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, [\n'PATH' => '/usr/bin:/bin', 'HOME' => sys_get_temp_dir(), 'PEAK_OUT_DIR' => sys_get_temp_dir() . '/peak-usage-test',\n]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Measure/MorphDiscoveryTest.php",
+      "code": "$process = proc_open([PHP_BINARY, '-d', 'display_errors=stderr', $script], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Measure/NTablesReachTheMeasurersTest.php",
+      "code": "$process = proc_open(['bash', $this->dir . '/fake/' . $script, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, [\n'PATH' => $this->dir . '/fake:/usr/bin:/bin', 'HOME' => $this->dir,\n'FAKE_DOCKER_RECORD' => $record, 'PEAK_OUT_DIR' => $this->dir . '/out-' . $tag, 'PEAK_COMPOSE_PROJECT' => 'peak-ntables-test',\n'PEAK_MEASURE_RUN_ID' => 'abc123def456', 'PEAK_MEASURE_DB_ROOT_PASSWORD' => 'x', 'PEAK_MEASURE_DB_PASSWORD' => 'y',\n]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Measure/NTablesReachTheMeasurersTest.php",
+      "code": "$process = proc_open(\n[PHP_BINARY, '-d', 'display_errors=stderr', dirname(__DIR__, 3) . '/bin/inner/variance-plan.php', '--tasks=' . $this->dir . '/tasks-' . $tag . '.json',\n'--routes=DELETE /books/{id},DELETE /shelves/{slug},GET /pages/{id}', '--scale=240000', '--data=generator', '--out-dir=' . $plan, ...$extra],\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$pipes,\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Measure/NTablesReachTheMeasurersTest.php",
+      "code": "$process = proc_open(\n[PHP_BINARY, dirname(__DIR__, 3) . '/bin/inner/variance-plan.php', '--tasks=' . $this->dir . '/tasks-bad.json', '--routes=GET /a', '--scale=1000', ...$extra],\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$pipes,\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Selfcheck/SelfcheckScriptOrderTest.php",
+      "code": "$proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(getenv(), ['PEAK_SELFCHECK_TOOLS' => $this->tools, 'PEAK_TEST_LOG' => $this->log], $env));"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceRunRecordTest.php",
+      "code": "$proc = proc_open(\n['bash', $this->dir . '/bin/variance-run', '--app=' . $this->dir . '/app', '--tasks=' . $this->dir . '/tasks.json', '--scale=20000',\n'--out=' . $this->dir . '/out', '--label=rec', '--routes=GET /export/zip', '--dbs=1', '--laps=1', '--tap=off', '--profile=none',\n'--source-commit=test', '--watch-interval=1'],\n[1 => ['pipe', 'w'], 2 => ['pipe', 'w']],\n$pipes,\nnull,\n['PATH' => $this->dir . '/fakebin:/usr/bin:/bin', 'HOME' => $this->dir],\n);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceScriptsUsageTest.php",
+      "code": "$process = proc_open(['bash', self::script($script), ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, [\n'PATH' => '/usr/bin:/bin', 'HOME' => sys_get_temp_dir(),\n]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceScriptsUsageTest.php",
+      "code": "$process = proc_open(['bash', $path, ...$args], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, [\n'PATH' => '/usr/bin:/bin', 'HOME' => sys_get_temp_dir(),\n]);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceScriptsUsageTest.php",
+      "code": "$process = proc_open(['git', '-C', $root, ...$git], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "tests/Acceptance/DeterminismTest.php",
+      "code": "$process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, array_merge(getenv(), $env));"
+    },
+    {
+      "rule": "rules.php.lang.security.exec-use",
+      "path": "tests/Unit/ArtisanStub/ArtisanStubTest.php",
+      "code": "$proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);"
+    },
+    {
+      "rule": "rules.php.laravel.security.laravel-cookie-null-domain",
+      "path": "fixtures/laravel-app/config/session.php",
+      "code": "'cookie' => env("
+    },
+    {
+      "rule": "rules.php.laravel.security.laravel-cookie-secure-set",
+      "path": "fixtures/laravel-app/config/session.php",
+      "code": "'cookie' => env("
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/Data/ProfileInspectionDockerTest.php",
+      "code": "@unlink(self::$analysis);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/ExplainScriptDockerTest.php",
+      "code": "($item->isDir() && !$item->isLink()) ? @rmdir($item->getPathname()) : @unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/MeasureDriverDockerTest.php",
+      "code": "@unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/MeasureScriptDockerTest.php",
+      "code": "($item->isDir() && !$item->isLink()) ? @rmdir($item->getPathname()) : @unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/StatementTapDockerTest.php",
+      "code": "@unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/StatementTapDockerTest.php",
+      "code": "@unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/StatementTapDockerTest.php",
+      "code": "@unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/StatementTapDockerTest.php",
+      "code": "@unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/Support/ProbeApp.php",
+      "code": "($item->isDir() && !$item->isLink()) ? @rmdir($item->getPathname()) : @unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Docker/VarianceRunDockerTest.php",
+      "code": "($item->isDir() && !$item->isLink()) ? @rmdir($item->getPathname()) : @unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Boot/ScratchDirTest.php",
+      "code": "@unlink($other . '/keep.txt');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Capture/TapDirectoryTest.php",
+      "code": "@unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Compose/MeasuredDatabaseKeptTest.php",
+      "code": "$f->isDir() && !$f->isLink() ? rmdir($f->getPathname()) : unlink($f->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Compose/PhpImageOverrideTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Compose/PhpImageOverrideTest.php",
+      "code": "@unlink($this->log);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Compose/StackTeardownTest.php",
+      "code": "$f->isDir() && !$f->isLink() ? rmdir($f->getPathname()) : unlink($f->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Explain/ExplainPlanTest.php",
+      "code": "@unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Explain/ExplainPlanTest.php",
+      "code": "@unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Explain/ExplainScriptUsageTest.php",
+      "code": "@unlink(self::$dir . $f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Judge/ExtrapolationCommandsTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Judge/ExtrapolationCommandsTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabEntry/AllowedWritesTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabEntry/AllowedWritesTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabEntry/EntryGuardTest.php",
+      "code": "@unlink($this->latch);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabEntry/EntryGuardTest.php",
+      "code": "@unlink($this->dir . '/php.log');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabEntry/EntryGuardTest.php",
+      "code": "@unlink($this->latch);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabEntry/EntryGuardTest.php",
+      "code": "@unlink($this->latch);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/LadderCliTest.php",
+      "code": "$f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/LadderScaleFromPredictionTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabLoad/LoadToolsCliTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "unlink($out);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "unlink($out);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "unlink($out);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "unlink($dir . '/plan.json');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "unlink($dir . '/' . $file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScenarios/CalibrationGateTest.php",
+      "code": "unlink($left);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScore/LadderFifteenStepsTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/LabScore/ScoreLadderCommandTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/BuildHasNoRebuildTest.php",
+      "code": "unlink($dir . '/bad.php');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/DriverTest.php",
+      "code": "@unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/MeasuredBodyReachesTheRepeatTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/MorphDiscoveryTest.php",
+      "code": "unlink($dir . '/Alpha.php');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/MorphDiscoveryTest.php",
+      "code": "unlink($dir . '/Sub/Beta.php');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/MorphDiscoveryTest.php",
+      "code": "unlink($dir . '/notes.txt');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/MorphDiscoveryTest.php",
+      "code": "unlink($dir . $path);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/MorphDiscoveryTest.php",
+      "code": "unlink($root . $f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/NTablesReachTheMeasurersTest.php",
+      "code": "$entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/OutputWriterTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/ProcessOneRunnerTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/ProfileTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Measure/StateChangingOrderTest.php",
+      "code": "unlink($dir . '/bad.php');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Run/StatementTapTest.php",
+      "code": "@unlink($path);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Selfcheck/EstimateSealTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Selfcheck/EstimateSealTest.php",
+      "code": "unlink($this->dir . '/marked-routes.json');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Selfcheck/SelfcheckCommandTest.php",
+      "code": "$f->isDir() ? rmdir($f->getPathname()) : unlink($f->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Selfcheck/SelfcheckCommandTest.php",
+      "code": "unlink($this->dir . '/measure/attempts.jsonl');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Selfcheck/SelfcheckScriptOrderTest.php",
+      "code": "$f->isDir() && !$f->isLink() ? rmdir($f->getPathname()) : unlink($f->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Simulate/Predict/PredictionReportTest.php",
+      "code": "unlink($path);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Variance/TrialPlanTest.php",
+      "code": "$item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Variance/TrialPlanTest.php",
+      "code": "unlink($f);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceRunRecordTest.php",
+      "code": "$f->isDir() && !$f->isLink() ? rmdir($f->getPathname()) : unlink($f->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceScriptsUsageTest.php",
+      "code": "@unlink(self::$dir . '/app/vendor/autoload.php');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceScriptsUsageTest.php",
+      "code": "@unlink(self::$dir . '/tasks.json');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "poc/runtime/tests/Unit/Variance/VarianceScriptsUsageTest.php",
+      "code": "$entry->isDir() && !$entry->isLink() ? rmdir($entry->getPathname()) : unlink($entry->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Support/MiniAppWorkspace.php",
+      "code": "unlink($child);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Benchmarks/RealAppsScoreCliTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Benchmarks/RealAppsScoreCliTest.php",
+      "code": "unlink($routes);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Benchmarks/RealAppsScoreCliTest.php",
+      "code": "unlink($attempts);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Binding/BindingCase.php",
+      "code": "$item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Engine/Support/TempApp.php",
+      "code": "$item->isDir() && !$item->isLink() ? rmdir($item->getPathname()) : unlink($item->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Input/ExportDirSourceTest.php",
+      "code": "unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Input/ExportDirSourceTest.php",
+      "code": "is_dir($file) ? rmdir($file) : unlink($file);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Input/ExportDirSourceTest.php",
+      "code": "unlink($this->tmp . '/route-list.json');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/Input/ExportDirSourceTest.php",
+      "code": "unlink($this->tmp . '/model-show/Order.json');"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/SyntheticApp/GenerateTest.php",
+      "code": "unlink((string) $errFile);"
+    },
+    {
+      "rule": "rules.php.lang.security.unlink-use",
+      "path": "tests/Unit/SyntheticApp/GenerateTest.php",
+      "code": "$file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname());"
+    },
+    {
+      "rule": "rules.php.lang.security.weak-crypto",
+      "path": "poc/runtime/src/Measure/GeneratorPlanner.php",
+      "code": "$nTag = 't' . substr(md5(json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);"
+    },
+    {
+      "rule": "rules.php.lang.security.weak-crypto",
+      "path": "poc/runtime/src/Measure/GeneratorPlanner.php",
+      "code": "$mTag = 'm' . substr(md5(json_encode($shape, JSON_THROW_ON_ERROR)), 0, 6);"
+    },
+    {
+      "rule": "rules.php.lang.security.weak-crypto",
+      "path": "poc/runtime/src/Measure/GeneratorPlanner.php",
+      "code": "$tag = 'u' . substr(md5(json_encode($nTables, JSON_THROW_ON_ERROR)), 0, 6);"
+    },
+    {
+      "rule": "rules.php.lang.security.weak-crypto",
+      "path": "tests/Acceptance/MetamorphicSelfTest.php",
+      "code": "$before = md5(implode('', array_map('md5_file', self::appFiles())));"
+    },
+    {
+      "rule": "rules.php.lang.security.weak-crypto",
+      "path": "tests/Acceptance/MetamorphicSelfTest.php",
+      "code": "$this->assertSame($before, md5(implode('', array_map('md5_file', self::appFiles()))));"
+    },
+    {
+      "rule": "semgrep.syntax-error",
+      "path": "tests/Unit/Engine/LoopsTest.php",
+      "code": "}"
+    }
+  ]
+}
