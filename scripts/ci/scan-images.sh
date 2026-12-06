@@ -90,12 +90,21 @@ if [ -n "$only" ]; then
     refs=("$only")
 else
     listed=$(bash "$here/check-image-pins.sh" --list) || fail "the images cannot be read from the tracked files (see above)"
-    [ -z "$listed" ] || mapfile -t refs <<<"$listed"
+    [ -n "$listed" ] || fail "no image found in the tracked files"
+    mapfile -t refs <<<"$listed"
     builds=("${BUILDS[@]}")
-    # The tracked Dockerfiles, by the names scripts/ci/check-image-pins.sh reads (it has no --dockerfiles here), without
-    # docs/research/.
-    dockerfiles=$(git -C "$ROOT" ls-files | grep -E '(^|/)(Dockerfile|Dockerfile\.[^/]*|[^/]*\.Dockerfile|Containerfile)$' |
-        grep -v '^docs/research/' || true)
+    # The tracked Dockerfiles: the same names and the same exclusion as is_dockerfile() and EXCLUDED of
+    # scripts/ci/check-image-pins.sh (which has no --dockerfiles here and is not changed by this script's contract), so
+    # that a Dockerfile whose pins are checked is also one that has to be in BUILDS.
+    dockerfiles=$(git -C "$ROOT" ls-files -z | python3 -I -c '
+import re
+import sys
+
+for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0"):
+    base = path.rsplit("/", 1)[-1]
+    if path and not path.startswith("docs/research/") and re.fullmatch(r"(?i)(dockerfile|containerfile)(\..+)?|.+\.dockerfile", base):
+        sys.stdout.buffer.write(path.encode("utf-8", "surrogateescape") + b"\n")
+') || fail "the Dockerfiles cannot be listed"
     unlisted=0
     while IFS= read -r path; do
         [ -n "$path" ] || continue
