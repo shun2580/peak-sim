@@ -1,9 +1,12 @@
 name: security
 
+# The daily run finds a newly published vulnerability or an expiring exception before a pull request does.
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: '23 3 * * *'
 
 permissions: {}
 
