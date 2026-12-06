@@ -4,9 +4,10 @@
 #   scripts/ci/scan-images.sh [--image=<reference>]
 #
 # Without --image: every image the tracked Dockerfiles and compose files take from a registry (the list that
-# scripts/ci/check-image-pins.sh --list reads from them, so a new one is scanned without editing a list), and every
-# image of BUILDS below. A tracked Dockerfile that BUILDS does not name fails the scan. With --image only that
-# reference is pulled and scanned.
+# scripts/ci/check-image-pins.sh --list reads from them, so a new one is scanned without editing a list here), and
+# the images built from docker/Dockerfile (PHP 8.2 and 8.3), poc/lab/compose/Dockerfile.fpm and
+# poc/runtime/compose/Dockerfile.measure (their default PHP line). A tracked Dockerfile that BUILDS below does not name
+# fails the scan. With --image only that reference is pulled and scanned.
 #
 # The exceptions, the OpenVEX document .github/image-scan.openvex.json, are checked first
 # (scripts/ci/check-image-exceptions.sh) and then given to Grype with --vex. A statement of status not_affected that
@@ -25,7 +26,7 @@
 #
 # The findings of severity High and Critical, fixed or not, are printed with the build date of the database, and are
 # appended to the file named by GITHUB_STEP_SUMMARY when that variable is set. The pulled and built images are left
-# on the machine (the built ones as ci-scan:<tag>).
+# on the machine (the built ones as peak-sim-scan:<name>).
 #
 # Needs bash, git, curl, tar, sha256sum, python3 and Docker on a linux x86_64 host, and several GB of free disk space
 # in TMPDIR for the database.
@@ -40,14 +41,11 @@ NAME="scan-images"
 SCANNER_VERSION="0.122.1"
 SCANNER_SHA256="f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538"
 SCANNER_URL="https://github.com/anchore/grype/releases/download/v${SCANNER_VERSION}/grype_${SCANNER_VERSION}_linux_amd64.tar.gz"
-# product: one entry for every image this repository builds: "<tag> <build context> <Dockerfile> [NAME=value ...]",
-# the last part being build arguments. For example BUILDS=("app . Dockerfile" "tool docker docker/tool.Dockerfile").
-BUILDS=(
-    "php-dev-8.2 docker docker/Dockerfile PHP_VERSION=8.2"
-    "php-dev-8.3 docker docker/Dockerfile PHP_VERSION=8.3"
-    "lab-fpm poc/lab/compose poc/lab/compose/Dockerfile.fpm"
-    "measure poc/runtime/compose poc/runtime/compose/Dockerfile.measure"
-)
+# <tag of the built image> <build context> <Dockerfile> <PHP line, or "-" for the default of the Dockerfile>
+BUILDS="php-dev-8.2 docker docker/Dockerfile 8.2
+php-dev-8.3 docker docker/Dockerfile 8.3
+lab-fpm poc/lab/compose poc/lab/compose/Dockerfile.fpm -
+measure poc/runtime/compose poc/runtime/compose/Dockerfile.measure -"
 
 usage() {
     echo "usage: scripts/ci/$NAME.sh [--image=<reference>]" >&2
@@ -85,14 +83,13 @@ bash "$here/check-image-exceptions.sh" --out="$work/exceptions.tsv" ||
 cp -- "$ROOT/$VEX_FILE" "$work/vex.json" || fail "the exceptions document could not be copied"
 
 refs=()
-builds=()
 if [ -n "$only" ]; then
     refs=("$only")
+    BUILDS=""
 else
     listed=$(bash "$here/check-image-pins.sh" --list) || fail "the images cannot be read from the tracked files (see above)"
     [ -n "$listed" ] || fail "no image found in the tracked files"
     mapfile -t refs <<<"$listed"
-    builds=("${BUILDS[@]}")
     # The tracked Dockerfiles: the same names and the same exclusion as is_dockerfile() and EXCLUDED of
     # scripts/ci/check-image-pins.sh (which has no --dockerfiles here and is not changed by this script's contract), so
     # that a Dockerfile whose pins are checked is also one that has to be in BUILDS.
@@ -109,20 +106,15 @@ for path in sys.stdin.buffer.read().decode("utf-8", "surrogateescape").split("\0
     while IFS= read -r path; do
         [ -n "$path" ] || continue
         named=0
-        for entry in "${builds[@]}"; do
-            read -r _ _ dockerfile _ <<<"$entry"
+        while read -r _ _ dockerfile _; do
             [ "$dockerfile" != "$path" ] || named=1
-        done
+        done <<<"$BUILDS"
         if [ "$named" = 0 ]; then
             echo "::error file=$path::$NAME: this Dockerfile is not in BUILDS of scripts/ci/$NAME.sh"
             unlisted=$((unlisted + 1))
         fi
     done <<<"$dockerfiles"
     [ "$unlisted" = 0 ] || fail "$unlisted Dockerfile(s) would not be scanned"
-fi
-if [ ${#refs[@]} -eq 0 ] && [ ${#builds[@]} -eq 0 ]; then
-    echo "$NAME: the repository takes and builds no image; nothing to scan"
-    exit 0
 fi
 
 [ "$(uname -s) $(uname -m)" = "Linux x86_64" ] || fail "only a linux x86_64 host is supported"
@@ -248,23 +240,21 @@ for reference in "${refs[@]}"; do
     fi
 done
 
-for entry in "${builds[@]}"; do
-    read -r -a fields <<<"$entry"
-    [ ${#fields[@]} -ge 3 ] || fail "an entry of BUILDS needs a tag, a context and a Dockerfile: $entry"
-    tag=${fields[0]}
-    args=()
-    for value in "${fields[@]:3}"; do
-        args+=(--build-arg "$value")
-    done
-    echo "$NAME: building the image built:$tag from ${fields[2]}"
-    if docker build "${args[@]}" --file "$ROOT/${fields[2]}" --tag "ci-scan:$tag" "$ROOT/${fields[1]}" \
-        </dev/null >"$work/build.log" 2>&1; then
-        scan "ci-scan:$tag" "built:$tag"
-    else
-        tail -n 30 "$work/build.log" >&2
-        not_done "the image could not be built: built:$tag"
-    fi
-done
+if [ -n "$BUILDS" ]; then
+    while read -r tag context dockerfile php; do
+        args=()
+        [ "$php" = - ] || args=(--build-arg "PHP_VERSION=$php")
+        label="built from $dockerfile ($([ "$php" = - ] && echo "default PHP line" || echo "PHP $php"))"
+        echo "$NAME: building the image $label"
+        if docker build "${args[@]}" --file "$ROOT/$dockerfile" --tag "peak-sim-scan:$tag" "$ROOT/$context" \
+            </dev/null >"$work/build.log" 2>&1; then
+            scan "peak-sim-scan:$tag" "$label"
+        else
+            tail -n 30 "$work/build.log" >&2
+            not_done "the image could not be built: $label"
+        fi
+    done <<<"$BUILDS"
+fi
 
 python3 -I - "$work" "$built" "$SCANNER_VERSION" <<'PYTHON'
 import sys
