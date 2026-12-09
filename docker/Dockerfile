@@ -9,7 +9,7 @@ FROM php:8.4-cli@sha256:150f2510d8d74a01a9dffa2fcaf1ec59050b9b8d6cf5c29ffa32b668
 FROM php-${PHP_VERSION}
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends git unzip libzip-dev \
+ && apt-get install -y --no-install-recommends git unzip libzip-dev linux-libc-dev \
  && docker-php-ext-install pdo_mysql zip \
  && rm -rf /var/lib/apt/lists/*
 

@@ -11,7 +11,7 @@ FROM php:8.4-fpm@sha256:89598ce2b089ebe8dd3772f7188a2d47300145fbcea6578de2db96c8
 FROM php-${PHP_VERSION}
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libzip-dev libicu-dev libpng-dev libjpeg-dev libfreetype6-dev \
+ && apt-get install -y --no-install-recommends libzip-dev libicu-dev libpng-dev libjpeg-dev libfreetype6-dev linux-libc-dev \
  && docker-php-ext-configure gd --with-jpeg --with-freetype \
  && docker-php-ext-install pdo_mysql zip bcmath intl exif pcntl gd \
  && rm -rf /var/lib/apt/lists/*
