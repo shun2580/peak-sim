@@ -45,3 +45,6 @@ Thumbs.db
 # Build output
 /build/
 *.phar
+
+# Test results (JUnit XML, written by scripts/ci/test.sh)
+/test-results/

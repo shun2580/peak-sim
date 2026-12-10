@@ -137,10 +137,33 @@ jobs:
             cat "$RUNNER_TEMP/fixture-compare/summary.md" >>"$GITHUB_STEP_SUMMARY"
           fi
 
+  # The tests ran (at least one executed, and no fewer than at the base commit). The count is read from the JUnit XML that
+  # scripts/ci/test.sh writes; the same script runs at the base commit, so this job takes about twice as long as the tests.
+  test-count:
+    name: test-count
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read # check out the repository
+    steps:
+      - name: Check out the whole history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the base commit has to be there, to count its tests
+          persist-credentials: false
+
+      - name: Run the tests and write the JUnit XML
+        run: bash scripts/ci/test.sh
+
+      - name: Check the number of executed tests
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: bash scripts/ci/check-test-count.sh --base="$BASE_SHA"
+
   # One stable name for a required status check.
   ci:
     name: ci
-    needs: [test, phpstan, output-diff, fixture-app-diff]
+    needs: [test, phpstan, output-diff, fixture-app-diff, test-count]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
