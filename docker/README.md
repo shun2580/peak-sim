@@ -35,6 +35,12 @@ docker compose -p peak-sim-t down -v
 - `-p <name>` gives the stack its own containers, network and database volume, so parallel runs do not collide. Pick any name.
 - `composer.lock` resolves on both PHP lines. Do not call the fixture app's `artisan` from the tool's tests on PHP 8.2: the fixture app is Laravel 13 and needs PHP 8.3+. The tool reads the pre-exported JSON in `fixtures/artisan-export/` instead.
 
+CI also runs the `RuntimeUnit` suite of the runtime proof of concept in `poc/runtime/`, which needs no database. In a stack that is up, with `composer install` done, run it with the command CI runs:
+
+```bash
+docker compose -p peak-sim-t exec php-dev vendor/bin/phpunit -c poc/runtime/phpunit.runtime.xml --testsuite RuntimeUnit
+```
+
 ## Pinned images and dependency checks
 
 Every image a Dockerfile or a compose file takes from a registry is written as `name:tag@sha256:<digest>`. The three
