@@ -64,6 +64,8 @@ peak-sim analyze <app-root> [options]
   --stats                   print timing and counts to standard error
 ```
 
+Exit codes: 0 done, 2 usage, 3 input (artisan or its JSON), 4 internal error, 5 out of memory.
+
 An `unknown` in the output means the static analysis could not follow the code; it is not a statement that the route is safe. The output format is described in [`docs/output-schema.md`](docs/output-schema.md).
 
 The tool does not connect to a production environment or modify the application it reads.
