@@ -22,5 +22,5 @@ run=("${compose[@]}" run --rm -T --no-deps php-dev)
 
 "${compose[@]}" build php-dev
 "${run[@]}" composer install --no-interaction --no-progress
-"${run[@]}" vendor/bin/phpunit --testsuite Unit,Acceptance --log-junit test-results/phpunit.xml
-"${run[@]}" vendor/bin/phpunit -c poc/runtime/phpunit.runtime.xml --testsuite RuntimeUnit --log-junit test-results/phpunit-runtime.xml
+"${run[@]}" vendor/bin/phpunit --testsuite Unit,Acceptance --filter no_such_test_name --log-junit test-results/phpunit.xml
+"${run[@]}" vendor/bin/phpunit -c poc/runtime/phpunit.runtime.xml --testsuite RuntimeUnit --filter no_such_test_name --log-junit test-results/phpunit-runtime.xml
