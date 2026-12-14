@@ -1,5 +1,5 @@
 # Version updates run monthly. The minor and patch updates of each package ecosystem arrive as one pull request;
-# each major update arrives as its own pull request.
+# major version updates are not raised: every entry below has an "ignore" rule for them.
 # https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference#groups--
 #
 # Dependabot's pull requests are not merged: each update is filed again as a contract, and its pull request is closed.
@@ -19,6 +19,9 @@ updates:
       github-actions:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # product: add one entry per language and kind of definition of this product, each with its own "schedule",
   # "cooldown" and "groups", and list the matching definition files in .github/CODEOWNERS.
@@ -35,6 +38,9 @@ updates:
       composer:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   # The verification app (fixtures/laravel-app) has its own definitions; its development packages are not in the daily
   # security audit, so this monthly update is where they are kept current.
   - package-ecosystem: "composer"
@@ -47,6 +53,9 @@ updates:
       composer:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   #
   # JavaScript / TypeScript (npm, pnpm, Yarn)
   # - package-ecosystem: "npm"
@@ -74,6 +83,9 @@ updates:
       npm:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   #
   # Go
   # - package-ecosystem: "gomod"
