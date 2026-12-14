@@ -104,13 +104,15 @@ jobs:
       - name: Audit the tool's locked packages
         run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-interaction
 
+      # The verification app never runs outside the tests, so its development packages are left to the monthly
+      # Dependabot update. Its runtime, optional and peer packages are audited every day.
       - name: Audit the verification app's locked packages
         if: ${{ !cancelled() }}
-        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-interaction --working-dir=fixtures/laravel-app
+        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-dev --no-interaction --working-dir=fixtures/laravel-app
 
       - name: Audit the verification app's locked npm packages
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/audit-npm.sh --dir=fixtures/laravel-app
+        run: bash scripts/ci/audit-npm.sh --dir=fixtures/laravel-app --omit-dev
 
   # The scripts read the images from the tracked files, so the job keeps no list of its own.
   images:
