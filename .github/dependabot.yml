@@ -35,6 +35,18 @@ updates:
       composer:
         patterns: ["*"]
         update-types: ["minor", "patch"]
+  # The verification app (fixtures/laravel-app) has its own definitions; its development packages are not in the daily
+  # security audit, so this monthly update is where they are kept current.
+  - package-ecosystem: "composer"
+    directory: "/fixtures/laravel-app"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      composer:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   #
   # JavaScript / TypeScript (npm, pnpm, Yarn)
   # - package-ecosystem: "npm"
@@ -51,6 +63,17 @@ updates:
   #   ignore:
   #     - dependency-name: "@types/node"
   #       update-types: ["version-update:semver-major"]
+  # The verification app's npm packages (all of them are development or optional packages)
+  - package-ecosystem: "npm"
+    directory: "/fixtures/laravel-app"
+    schedule:
+      interval: "monthly"
+    cooldown:
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
   #
   # Go
   # - package-ecosystem: "gomod"
