@@ -5,9 +5,9 @@
 # One stage for each PHP line, so that every base image is pinned by digest; only the one PHP_VERSION names is
 # pulled and built.
 ARG PHP_VERSION=8.3
-FROM php:8.2-fpm@sha256:b789ee125de007c940c0165ffbd188665ce52cdb6a85a75ee9e8f185e2824ca2 AS php-8.2
-FROM php:8.3-fpm@sha256:f4156d29d5d5926242b563ae311a493b2718154d3030335564a3078638a9793c AS php-8.3
-FROM php:8.4-fpm@sha256:89598ce2b089ebe8dd3772f7188a2d47300145fbcea6578de2db96c8e8f026bb AS php-8.4
+FROM php:8.2-fpm@sha256:6990e8f85b54f3d3d4e5e47c1f6b9273251426e46de1ecbea273d1be98f9725d AS php-8.2
+FROM php:8.3-fpm@sha256:e6e2e25a9ac6e2c03cb52fe5cab0220f688d7dc7d89cc6d65153f57ce2344c5d AS php-8.3
+FROM php:8.4-fpm@sha256:5634c13c139f761883c1eec1d2064895e3662186ddde2631b34cfe93f911c1f0 AS php-8.4
 FROM php-${PHP_VERSION}
 
 RUN apt-get update \
