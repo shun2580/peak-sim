@@ -342,3 +342,17 @@ capture, the prediction and the measurement are all in this one state (decisions
 depends on the links an app really has between its items is measured here on rows that the generator made up, and the lab cannot say how it
 behaves on rows the app itself would have written. The route that runs the rebuild (`POST /settings/maintenance/regenerate-references`) is
 measured, and measured after every other route of its database, because it rewrites `references` and the other routes read it.
+
+## The clean-up after a measurement
+
+`bin/measure-ladder-chain` removes the lab's containers and its data volume by name once every scenario has ended and each
+has its `ladder.json` (`poc/runtime/bin/sweep-volumes`). **The next measurement after that starts from `bin/build-db`.** To
+measure again on the same databases, give the chain `PEAK_KEEP_VOLUMES=1`. A chain that fails, stops at the mark or is a
+rehearsal (`--max-steps`) keeps them and says so.
+
+`bin/measure-calibration` and a single `bin/measure-ladder` remove nothing when they end. Each notes that it used the
+volume, and a later `sweep-volumes orphans` (at the start of the measuring scripts) removes it once no container of the lab
+has been running for 72 hours since the last run; a run within that time starts the count again. It stays while a container
+of the lab runs, when the run was given `PEAK_KEEP_VOLUMES=1`, and while a chain is paused at the mark. A database that was
+built and never measured has no note: it is listed as `needs-decision` until it is removed by hand, and the next sweep then
+writes `gone` for it.

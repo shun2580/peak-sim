@@ -81,6 +81,8 @@ SCALE=120000
 # ================================================================================================================================
 A="$work/a"; mkdir -p "$A/bin" "$A/s"
 cp "$lab/bin/measure-ladder-chain" "$lab/bin/_lab.sh" "$A/bin/"
+mkdir -p "$work/runtime/bin" && cp "$lab/../runtime/bin/sweep-volumes" "$work/runtime/bin/"   # where the chain looks for the clean-up: beside its own lab directory
+export PEAK_SIM_STATE_DIR="$work/sweep-state" PEAK_SIM_LOG_DIR="$work/sweep-logs"   # its notes and its table, never the user's
 for t in read-memory read-table-stats check-oom use-db check-limits measure-ladder; do
   cat >"$A/bin/$t" <<STUB
 #!/usr/bin/env bash

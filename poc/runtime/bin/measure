@@ -7,9 +7,10 @@
 # 1. brings the sealed stack up (bin/stack up)         2. bin/preflight must pass                 (exit 11 otherwise)
 # 3. runs the driver inside the container (bin/inner/measure.php)                                4. tears the stack down
 #
-# What a run leaves behind: the databases it measured on and their volume stay (<project>_measure-dbdata). Only --purge drops the
-# databases (the driver gets --drop-db=on, and bin/inner/cleanup.php runs at the end) and removes the volume. No other flag and no
-# environment variable does either. The one drop that is not --purge's is the driver's own rebuild of a database a request changed.
+# What a run leaves behind: once the run's record is on disk, bin/sweep-volumes removes the run's volume (<project>_measure-dbdata);
+# a run that failed or left no complete record keeps the databases it measured on and their volume, and PEAK_KEEP_VOLUMES=1 keeps
+# them on purpose. --purge drops the databases (the driver gets --drop-db=on, and bin/inner/cleanup.php runs at the end) and removes
+# the volume whatever the record is. The one drop that is not --purge's is the driver's own rebuild of a database a request changed.
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -50,8 +51,9 @@ usage: bin/measure --app=<dir> --static=<analysis.json> [options]
   --warm=on|off          on (default): each measurement is a warm-up, a cold and a warm request; off: warm-up and cold only
                          (the warm request is left out, a third of the time; the cold value, which decides, is the same)
   --keep-stack           leave the stack up afterwards (for looking around; tear it down with bin/stack down, add --purge to drop the volume)
-  --purge                also drop the databases the run measured and remove the database volume when the run ends (without it both are
-                         kept: the databases, and the volume <project>_measure-dbdata that holds them); not with --keep-stack
+  --purge                also drop the databases the run measured and remove the database volume when the run ends, record or not
+                         (without it they are kept until the run's record is on disk, then their volume <project>_measure-dbdata
+                         is removed; a run without a complete record, or PEAK_KEEP_VOLUMES=1, keeps them); not with --keep-stack
   --help                 this text
 environment: PEAK_COMPOSE_PROJECT (default peak-measure), PHP_VERSION (default 8.3, the image the app runs in),
              PEAK_PHP_IMAGE (run in another, already built image; see bin/stack build-image)
@@ -126,6 +128,10 @@ if [ -n "$expected" ]; then
   [ -f "$expected" ] || fail_usage "--expected is not a file: $expected"
 fi
 
+# The volume is named after the project, and the project after this run.
+: "${PEAK_MEASURE_RUN_ID:=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
+: "${PEAK_COMPOSE_PROJECT:=peak-measure-$PEAK_MEASURE_RUN_ID}"
+export PEAK_MEASURE_RUN_ID PEAK_COMPOSE_PROJECT
 export PEAK_APP_ROOT="$app"
 [ -n "$out" ] && export PEAK_OUT_DIR="$out"
 # shellcheck source=_stack.sh
@@ -146,8 +152,19 @@ if [ -n "$expected" ]; then
   inner+=(--expected=/out/expected.json)
 fi
 
+sweep_orphans
 refuse_if_kept_volume || exit 2
-teardown() { [ "$keep" = 1 ] || stack_down "$purge" >/dev/null 2>&1; }
+sweep_register --state="$([ "$keep" = 1 ] && echo keep || echo running)" \
+  --record="$PEAK_OUT_DIR/summary.json" --end-line="$PEAK_OUT_DIR/summary.json::^ *\"exit\": 0,?\$"
+teardown() {
+  local code=$?
+  if [ "$keep" = 1 ]; then
+    echo "bin/measure: the stack is left up (PEAK_COMPOSE_PROJECT=$PEAK_COMPOSE_PROJECT bin/stack down)" >&2
+    return 0
+  fi
+  stack_down "$purge" >/dev/null 2>&1 || true
+  sweep_after "$code"
+}
 trap teardown EXIT
 trap 'exit 130' INT TERM
 

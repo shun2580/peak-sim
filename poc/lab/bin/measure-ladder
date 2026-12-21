@@ -453,6 +453,7 @@ fi
 
 # 2. closed network, then the scale -----------------------------------------------------------------------------------------------
 "$bindir/preflight" >/dev/null || { echo "measure-ladder: the closed-network check failed; nothing was measured" >&2; exit 11; }
+lab_sweep_reuse ladder
 
 # THE WRITE GUARD (iii), the start of the scenario: the count and checksum of the N tables (the baseline is kept in the scenario's directory).
 # A scale that has not been seen is refused here, before any query, unless the committed prediction holds a scenario of that scale.

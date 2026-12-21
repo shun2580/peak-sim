@@ -33,8 +33,8 @@ bin/measure --app=<app dir> --static=<analysis.json> [--expected=<expected.json>
 ```
 
 It brings the sealed stack up, requires `bin/preflight` to pass (exit 11 otherwise, nothing is measured), runs the driver
-inside the container, and removes the stack's containers and network (the databases it measured on and their volume stay unless
-`--purge` is given, see [What a run leaves behind](#what-a-run-leaves-behind)). The driver:
+inside the container, and removes the stack's containers and network. The database volume is removed once the run's record is on
+disk, and stays otherwise (see [What a run leaves behind](#what-a-run-leaves-behind)). The driver:
 
 1. builds a small database, starts the app on it and turns each route of the analysis into a task: the URI with its
    `{parameters}` filled from the first row of the right table, the login (the first row of the guard's user model), and
@@ -96,9 +96,22 @@ never read the scaled tables, or whose largest response equals the empty system'
 
 ### What a run leaves behind
 
+**The volume is removed once the run's record is on disk.** After the stack is down, `bin/sweep-volumes` removes the run's
+volume by name if, and only if, the run exited 0 and its record (`summary.json`; `capture.json`; `explain.json`; the
+`index.tsv` and last line of a `bin/variance-run` database) is there, not empty, written by this run and carries its end
+mark. Otherwise the volume is kept and the run says so. `PEAK_KEEP_VOLUMES=1` keeps it on purpose, as does `--keep-db` of
+`bin/explain-at-scale`; `--keep-stack` keeps the whole stack. What could not be removed is written to standard error and to `~/.cache/peak-sim/logs/volume-sweep.tsv`
+(time, name, size, action, reason). When a name whose last row is `failed` or `needs-decision` is neither a volume nor a
+container any more, the next sweep writes a `gone` row for it: whoever reads the table takes it as settled, and no one has to
+edit the table. At the start of each run `bin/sweep-volumes orphans` lists the volumes left behind: it removes
+one only if a note links it to a run, no container of that run is running, and it has either its whole record or has had
+none for 24 hours; everything else is listed and left alone. A volume not named `peak-...` is never removed. Every compose
+project the scripts start is named `peak-...` and carries the measurement's id (the run id for `bin/measure`,
+`bin/capture` and `bin/selfcheck`; the `--label` for `bin/explain-at-scale` and `bin/variance-run`). The rest of this section is what happens to a volume that is kept.
+
 When a run ends (normally, on a failure, or when interrupted), `bin/measure`, `bin/capture`, `bin/explain-at-scale` and
-`bin/variance-run` remove the stack's containers and network but **keep the database volume**, so a database that took hours
-to build is never lost by a clean-up. The volume is named `<project>_measure-dbdata`; find it with
+`bin/variance-run` remove the stack's containers and network with a `down` that **keeps the database volume**, so a database
+that took hours to build is never lost by a run that did not leave its record. The volume is named `<project>_measure-dbdata`; find it with
 `docker volume ls --filter label=com.docker.compose.project=<project>`.
 
 `bin/measure` and `bin/capture` also **keep the databases they measured on**. Dropping the volume is not the only way to lose a
@@ -125,7 +138,8 @@ passwords. Purge it, or use another `PEAK_COMPOSE_PROJECT`. No environment varia
 flag does.
 
 Keep the database volumes built for a production measurement run until the final report is accepted, so that the cause of an
-outlier can be examined later. Purge them after that, not before.
+outlier can be examined later: give such a run `PEAK_KEEP_VOLUMES=1`, or its volume is removed once its record is on disk.
+Purge them after that, not before.
 
 ## The maintenance state of the databases (a precondition of every estimate)
 
@@ -311,7 +325,8 @@ The unit tests of the simulator are in `tests/Unit/Simulate/` (reading, calibrat
 The Docker tests only touch projects whose name starts with `peak-measure-dev` (they fail otherwise, and `run.sh` refuses any
 other `PEAK_COMPOSE_PROJECT`), because they pass `--purge` to remove the volumes of their own throwaway projects.
 `StackTeardownTest` (no Docker needed) keeps every teardown from removing a volume without `--purge`, and fails if a script
-gains another way to remove one. Its list of exceptions names three scripts of the repository's own development and test stack
+gains another way to remove one. Its list of exceptions names `bin/sweep-volumes` (whose own tests are
+`tests/bats/sweep-volumes.bats`) and three scripts of the repository's own development and test stack
 (`scripts/e2e-live.sh`, `scripts/measure-timing.sh`, `scripts/run-tests-logged.sh`): that stack holds throwaway test data, never
 a measurement's database, and each of them removes only its own project.
 

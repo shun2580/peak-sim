@@ -95,7 +95,29 @@ compose() {
   local files=() f IFS=:
   for f in ${PEAK_LAB_COMPOSE_FILES:-$LAB_DIR/compose/lab.compose.yaml}; do files+=(-f "$f"); done
   unset IFS
+  # Every container and volume of a measurement starts with peak-, so that leftovers can be told from other work.
+  local arg
+  for arg in "$@"; do
+    if [ "$arg" = up ] && { [[ "$PEAK_LAB_PROJECT" != peak-* ]] || [[ "$PEAK_LAB_PREFIX" != peak-* ]]; }; then
+      echo "lab: PEAK_LAB_PROJECT and PEAK_LAB_PREFIX must start with peak- (got '$PEAK_LAB_PROJECT', '$PEAK_LAB_PREFIX'); nothing was started" >&2
+      return 1
+    fi
+  done
   docker compose -p "$PEAK_LAB_PROJECT" "${files[@]}" "$@"
+}
+
+# The clean-up by name of the lab's containers and data volume once a measurement's record is on disk (bin/sweep-volumes).
+lab_sweep() { bash "$LAB_DIR/../runtime/bin/sweep-volumes" "$@"; }
+LAB_VOLUME="${PEAK_LAB_PREFIX}-dbdata"
+
+# For bin/measure-calibration and bin/measure-ladder: they use the database again and again and leave no record that ends its
+# life. They note that they use the volume before they measure and again when they end; `sweep-volumes orphans` removes it once
+# no container has used it for 72 hours. Inside bin/measure-ladder-chain the chain holds the note, so its steps take none.
+lab_sweep_reuse() { # $1 = calibration|ladder
+  [ "${PEAK_LAB_NOTE_HELD:-0}" != 1 ] || return 0
+  lab_sweep register --kind="$1" --project="$PEAK_LAB_PROJECT" --volume="$LAB_VOLUME" || true
+  trap 'lab_sweep after --volume="$LAB_VOLUME" --code=$? || true' EXIT
+  lab_sweep orphans || true   # after the note: the database this run is about to use is never a leftover
 }
 
 require_app() {

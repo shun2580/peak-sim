@@ -81,7 +81,8 @@ usage: bin/variance-run --app=<dir> --tasks=<tasks.json> --scale=N --out=<dir> [
   --source-commit=<hash> the commit the copy of the measurer was made from (recorded; default: git HEAD of the copy, or unknown; without it a tree with uncommitted changes is refused)
   --project-prefix=<p>   compose project prefix (default peak-var)
   --keep-stack           leave the stacks up afterwards (tear them down with PEAK_COMPOSE_PROJECT=<project> bin/stack down, add --purge to drop the volume)
-  --purge                also remove the database volume when the run ends (without it the volume is kept: <project>_measure-dbdata);
+  --purge                also remove the database volume when the run ends, record or not (without it the volume
+                         <project>_measure-dbdata is removed only once the record is on disk; PEAK_KEEP_VOLUMES=1 keeps it);
                          not with --keep-stack
   --help                 this text
 record of one database, <out>/<label>/db<k>/:
@@ -160,7 +161,7 @@ case "$out" in /*) ;; *) fail_usage "--out must be an absolute path" ;; esac
 [[ "$dbs" =~ ^[1-9][0-9]?$ ]] || fail_usage "--dbs must be a positive integer"
 [[ "$laps" =~ ^[1-9][0-9]?$ ]] || fail_usage "--laps must be a positive integer"
 [[ "$label" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$ ]] || fail_usage "--label is letters, digits, - and _"
-[[ "$prefix" =~ ^[a-z0-9][a-z0-9_-]{0,20}$ ]] || fail_usage "--project-prefix is lowercase letters, digits, - and _"
+[[ "$prefix" =~ ^peak-[a-z0-9_-]{0,16}$ ]] || fail_usage "--project-prefix is lowercase letters, digits, - and _, starting with peak-"
 [[ "$profile" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail_usage "--profile takes the name of a file in profiles/ (lowercase letters, digits, - and _)"
 case "$data" in generator|seeder) ;; *) fail_usage "--data takes generator or seeder" ;; esac
 if [ -n "$base" ]; then [[ "$base" =~ ^[1-9][0-9]{0,3}$ ]] || fail_usage "--base must be a positive integer"; fi
@@ -258,7 +259,9 @@ run_db() {
   [ "$ntables_given" = 1 ] && ntables_arg=("--n-tables=$ntables")
 
   refuse_if_kept_volume || return 2
-  teardown() { [ "$keep" = 1 ] || stack_down "$purge" >/dev/null 2>&1; }
+  sweep_register --state="$([ "$keep" = 1 ] && echo keep || echo running)" \
+    --record="$db_dir/index.tsv" --end-line="$db_dir/run.log::db$k: finished with exit 0\$"
+  teardown() { local code=$?; [ "$keep" = 1 ] && return 0; stack_down "$purge" >/dev/null 2>&1 || true; sweep_after "$code"; }
   trap teardown EXIT
 
   echo "[$(now_iso)] db$k: project $project, run id $run_id"
@@ -515,6 +518,7 @@ run_trial() {
   esac
 }
 
+bash "$here/sweep-volumes" orphans || true   # once, before the first database is built
 pids=() worst=0
 for k in $(seq 1 "$dbs"); do
   if [ "$parallel" = 1 ]; then

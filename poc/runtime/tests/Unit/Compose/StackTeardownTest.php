@@ -307,6 +307,8 @@ final class StackTeardownTest extends TestCase
      *
      * - _stack.sh: stack_down(), the one place of the measuring tools, reached only through --purge.
      * - the lab's bin/down: its own --purge branch.
+     * - bin/sweep-volumes: the clean-up by name of a volume whose run has left its complete record (or that stopped half
+     *   way and left none). Its own tests are in poc/runtime/tests/bats/sweep-volumes.bats.
      * - the three scripts of the repository's own development and test stack (docker/compose.yaml): that stack holds
      *   only throwaway test data and never a measurement's database, and each tears down only its own project; they are
      *   named here so that a fourth one has to be added on purpose.
@@ -314,6 +316,7 @@ final class StackTeardownTest extends TestCase
     private const ALLOWED = [
         'poc/runtime/bin/_stack.sh: compose down --volumes --remove-orphans',
         'poc/lab/bin/down: --purge) compose down --remove-orphans -v ;;',
+        'poc/runtime/bin/sweep-volumes: if out="$(docker volume rm "$volume" 2>&1)"; then',
         'scripts/e2e-live.sh: dc down -v >/dev/null 2>&1 || true',
         'scripts/measure-timing.sh: dc down -v >/dev/null 2>&1 || true',
         'scripts/run-tests-logged.sh: dc down -v >/dev/null 2>&1 || true',

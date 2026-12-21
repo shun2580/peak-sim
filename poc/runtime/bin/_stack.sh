@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Shared setup for the host-side scripts (sourced, not run). Gives the compose its host paths and throwaway
 # values. Nothing here is a secret worth keeping: the passwords are made again for every run, and the stack's containers
-# are removed after it. The database volume is kept unless --purge is given (see stack_down).
+# are removed after it. The database volume is removed by --purge (see stack_down) or, once the run's record is on disk, by
+# bin/sweep-volumes.
 set -euo pipefail
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,6 +35,12 @@ compose() {
     [ "$arg" = "up" ] && is_up=1
     args+=("$arg")
   done
+  # Every container and volume a measurement makes is named after the project: peak-..., so that the leftovers can be told
+  # from other work and removed by name. Only `up` is refused: an older stack with another name can still be taken down.
+  if [ "$is_up" = 1 ] && [[ "$PEAK_COMPOSE_PROJECT" != peak-* ]]; then
+    echo "bin/stack: the compose project name must start with peak- (got '$PEAK_COMPOSE_PROJECT'); nothing was started" >&2
+    return 1
+  fi
   if [ -n "${PEAK_PHP_IMAGE:-}" ] && [ "$is_up" = 1 ]; then
     if ! docker image inspect "$PEAK_PHP_IMAGE" >/dev/null 2>&1; then
       echo "PEAK_PHP_IMAGE=$PEAK_PHP_IMAGE is not an image on this machine. Build it first: PEAK_PHP_EXTENSIONS=<a,b> bin/stack build-image $PEAK_PHP_IMAGE" >&2
@@ -57,6 +64,17 @@ stack_down() { # $1: 1 = remove the database volume as well
   else
     compose down --remove-orphans
   fi
+}
+
+# The clean-up of a run's volume by name, once its record is on disk (bin/sweep-volumes). None of the three can fail a run:
+# what could not be done is written to its table and to standard error.
+sweep_orphans() { bash "$RUNTIME_DIR/bin/sweep-volumes" orphans || true; }
+# The arguments are --record= and --end-line= for the files this run will leave. --keep-stack and --purge are the caller's.
+sweep_register() {
+  bash "$RUNTIME_DIR/bin/sweep-volumes" register --project="$PEAK_COMPOSE_PROJECT" --volume="${PEAK_COMPOSE_PROJECT}_measure-dbdata" "$@" || true
+}
+sweep_after() { # $1 the exit code of the run
+  bash "$RUNTIME_DIR/bin/sweep-volumes" after --volume="${PEAK_COMPOSE_PROJECT}_measure-dbdata" --code="$1" || true
 }
 
 # Refuses (returns 2) when the database volume of this compose project is still there from an earlier run: the volume
