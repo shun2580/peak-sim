@@ -31,6 +31,8 @@
 #       standard error: the list of the volumes, the list of the running containers and the list of the containers at the removal
 #       (a `failed` row, exit 1), the list of the containers and when they ran (a `kept` row), and when the volume was made
 #       (a `needs-decision` row). The next sweep in which the read works decides again.
+#       The names a removal works on are taken from standard output alone: what a read that worked also said on standard error
+#       is never taken for the name of a container or a volume.
 #       Everything else is listed and left alone.
 #       The volume of a --kind note is removed once no container of the lab has run on it for 72 hours (or for
 #       PEAK_ORPHAN_MIN_AGE_HOURS, if that is longer), counted the same way from the last run; the next run starts the count again.
@@ -69,6 +71,21 @@ size_of() { # $1 volume name; "-" when the daemon does not say
   local s
   s="$(docker system df -v --format '{{range .Volumes}}{{.Name}} {{.Size}}{{println}}{{end}}' 2>/dev/null | awk -v n="$1" '$1 == n { print $2; exit }')"
   printf '%s' "${s:--}"
+}
+
+# A list that Docker gives on standard output, kept apart from what it says on standard error. Only the answer is ever taken for names
+# of containers or volumes: a word that a read which worked wrote on standard error is not the name of anything, and must not reach
+# a `docker stop`, `docker rm` or `docker volume rm`. What it said on standard error is kept to name the read when it fails.
+# $1 the variable that gets the answer, $2 the variable that gets standard error, then the command. Returns what the command returned.
+docker_list() {
+  local _into="$1" _said_into="$2" _file="$log_dir/.docker-list.$$" _status=0 _answer _said=""
+  shift 2
+  mkdir -p "$log_dir" 2>/dev/null || _file=/dev/null
+  _answer="$("$@" 2>"$_file")" || _status=$?
+  if [ "$_file" != /dev/null ]; then _said="$(cat "$_file" 2>/dev/null)"; rm -f "${_file:?}"; fi
+  printf -v "$_into" '%s' "$_answer"
+  printf -v "$_said_into" '%s' "$_said"
+  return "$_status"
 }
 
 # One row of the table. $1 name, $2 size, $3 action, $4 reason
@@ -186,10 +203,11 @@ running_containers() { docker ps --filter "label=com.docker.compose.project=$1" 
 
 # Removes the containers of the project, then the volume, one name at a time. $1 volume, $2 project, $3 reason
 remove_all() {
-  local volume="$1" project="$2" reason="$3" name names size bad=0 out
+  local volume="$1" project="$2" reason="$3" name names said size bad=0 out
   size="$(size_of "$volume")"
-  if ! names="$(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Names}}' 2>&1)"; then
-    failed "$volume" "$size" "the containers of $project could not be listed for the removal: ${names//$'\n'/ }"
+  # only the answer on standard output is a list of names: what a read that worked said on standard error is never one of them
+  if ! docker_list names said docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Names}}'; then
+    failed "$volume" "$size" "the containers of $project could not be listed for the removal: ${said//$'\n'/ }"
     return 1
   fi
   for name in $names; do
@@ -360,9 +378,9 @@ close_gone() {
 
 cmd_orphans() {
   [ $# -eq 0 ] || usage
-  local volumes volume note project state since age used running made bad=0 decisions=0
-  if ! volumes="$(docker volume ls --format '{{.Name}}' 2>&1)"; then
-    failed "(all volumes)" - "the volumes could not be listed: ${volumes//$'\n'/ }"
+  local volumes said volume note project state since age used running made bad=0 decisions=0
+  if ! docker_list volumes said docker volume ls --format '{{.Name}}'; then
+    failed "(all volumes)" - "the volumes could not be listed: ${said//$'\n'/ }"
     return 1
   fi
   close_gone "$volumes"

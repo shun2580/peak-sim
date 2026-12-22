@@ -22,6 +22,8 @@ case "$1 ${2:-}" in
   "volume ls")
     # the list of the volumes fails once (a read of Docker that fails alone: the others answer)
     if [ -f "$f/volume_ls_fails_once" ]; then mv "$f/volume_ls_fails_once" "$f/volume_ls_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
+    # or it answers, and says a word on standard error as well (a name of something that is not in the answer)
+    [ ! -f "$f/volume_ls_says" ] || cat "$f/volume_ls_says" >&2
     cat "$f/volumes" ;;
   "volume inspect")
     # when the volume was made: one read fails
@@ -39,6 +41,8 @@ case "$1 ${2:-}" in
       n=$(( $(cat "$f/ps_a_n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$f/ps_a_n"
       if [ -f "$f/ps_a_fail_on" ] && [ "$n" = "$(cat "$f/ps_a_fail_on")" ]; then : >"$f/ps_a_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
     fi
+    # or a listing of a project's containers answers, and says a word on standard error as well
+    if [ -f "$f/ps_a_says" ] && [[ "$*" == *label=* ]]; then cat "$f/ps_a_says" >&2; fi
     p="$(project_of "$*")"; awk -F'\t' -v p="$p" 'p == "" || $2 == p { print $1 }' "$f/containers" ;;
   "ps --filter")
     # the list of the running containers fails once
@@ -910,6 +914,33 @@ removed_by_the_next_sweep() {
   [[ "$output" == *"when $vol was made cannot be read"* ]]
   table_has "\t$vol\t1.5GB\tneeds-decision\twhen the volume was made cannot be read"
   removed_by_the_next_sweep
+}
+
+# A read that worked and said a word on standard error: that word is not an answer. Only standard output is taken for names, so
+# the word cannot reach a stop, an rm or a volume rm, which have no label to stop them.
+@test "a read that worked: a name on standard error of the container list is not stopped or removed" {
+  a_due_lab
+  add_container peak-other-run-measure-db-1 peak-other-run 1 # a container of another run, there and running
+  echo "peak-other-run-measure-db-1" >"$fake/ps_a_says"
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  grep -qxF "volume rm $vol" "$fake/calls" # the volume of this run is removed, with its own containers
+  grep -qxF "rm $proj-measure-db-1" "$fake/calls"
+  [ -z "$(removals | grep 'peak-other' || true)" ] # not a stop, not an rm, not a volume rm
+  grep -qP '^peak-other-run-measure-db-1\tpeak-other-run\t1$' "$fake/containers" # and the container is still there, running
+}
+
+@test "a read that worked: a name on standard error of the volume list is not removed" {
+  a_due_lab
+  other=peak-other-run_measure-dbdata
+  "$sweep" register --kind=calibration --project=peak-other-run --volume="$other" # a note of another run, due for removal, whose volume is not listed
+  sed -i "s/^since=.*/since=$(( $(date +%s) - $(hours 100) ))/; s/^used=.*/used=$(( $(date +%s) - $(hours 100) ))/" "$PEAK_SIM_STATE_DIR/$other"
+  echo "idle=$(( $(date +%s) - $(hours 100) ))" >>"$PEAK_SIM_STATE_DIR/$other" # first seen stopped 100 hours ago: nothing keeps it
+  echo "$other" >"$fake/volume_ls_says"
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  grep -qxF "volume rm $vol" "$fake/calls"
+  [ -z "$(removals | grep 'peak-other' || true)" ]
 }
 
 @test "last run: when the daemon cannot list the containers of an old run with no record, nothing is removed, and the table and stderr say so" {
