@@ -77,7 +77,9 @@ a_measured_stack() { add_volume "$vol"; add_container "$proj-measure-db-1" "$pro
 write_record() { echo '{ "exit": 0 }' >"$w/rec/summary.json"; }
 removals() { grep -E '^(volume rm|rm|stop) ' "$fake/calls" || true; }
 table_has() { grep -q -P "$1" "$w/logs/volume-sweep.tsv"; } # a row: time, name, size, action, reason
-age_note() { sed -i "s/^since=.*/since=$(($(date +%s) - $1))/; s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DIR/$vol"; date -d "@$(($(date +%s) - $1))" -Iseconds >"$fake/created"; }
+# the note says it is $1 seconds old: begun, last used and (for the sweeps) first seen stopped that long ago
+set_idle() { sed -i '/^idle=/d' "$PEAK_SIM_STATE_DIR/$vol"; echo "idle=$(($(date +%s) - $1))" >>"$PEAK_SIM_STATE_DIR/$vol"; } # $1 seconds ago
+age_note() { sed -i "s/^since=.*/since=$(($(date +%s) - $1))/; s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DIR/$vol"; set_idle "$1"; date -d "@$(($(date +%s) - $1))" -Iseconds >"$fake/created"; }
 
 # --- the record is there: removed, by name -------------------------------------------------------------------------------
 
@@ -207,7 +209,7 @@ kept_after() { # $1 exit code of the run; nothing may be removed
 }
 
 # the 24 hours are counted from the end of the run: a note made 30 hours ago says when the run began, not when it ended
-age_used() { sed -i "s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DIR/$vol"; }
+age_used() { sed -i "s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DIR/$vol"; set_idle "$1"; }
 
 @test "orphans: a run that began 30 hours ago and has just ended is left, and removed 24 hours after its end" {
   a_measured_stack; note; age_note "$((30 * 3600))" # the run has ended: its containers are stopped, it left no record
@@ -254,6 +256,58 @@ age_used() { sed -i "s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DI
 @test "orphans: a note with no time of use (made before it was kept) is counted from the note" {
   a_measured_stack; sed -i 's/\t1$/\t0/' "$fake/containers"; note; age_note "$((30 * 3600))"
   sed -i '/^used=/d' "$PEAK_SIM_STATE_DIR/$vol"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  set_idle "$((25 * 3600))"
+  run "$sweep" orphans
+  grep -qxF "volume rm $vol" "$fake/calls"
+}
+
+# a run that stopped without its `after` (the machine went down, the process was killed) leaves the note as it was when the run
+# began or when a sweep last saw it running: the wait is counted from the first sweep that sees it stopped, never from that older time
+@test "orphans: a run that stopped without its after is left for 24 hours from the first sweep that sees it stopped" {
+  a_measured_stack; note; age_note "$((30 * 3600))" # begun 30 hours ago and its last sign of life is as old; nobody called `after`
+  sed -i '/^idle=/d' "$PEAK_SIM_STATE_DIR/$vol"
+  stop_all # the containers are stopped, and no sweep has seen them running since
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tno record yet"
+  grep -q '^idle=[0-9]' "$PEAK_SIM_STATE_DIR/$vol"
+  set_idle "$((23 * 3600))"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  set_idle "$((25 * 3600))"
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  grep -qxF "volume rm $vol" "$fake/calls"
+  [ ! -s "$fake/containers" ]
+  table_has "\t$vol\t1.5GB\tremoved\ta run that stopped half way"
+}
+
+@test "orphans: a container seen running again takes the idle mark away, and the wait starts from the stop after that" {
+  a_measured_stack; note; age_note "$((30 * 3600))"; stop_all
+  set_idle "$((25 * 3600))" # it had been seen stopped for 25 hours ...
+  sed -i 's/\t0$/\t1/' "$fake/containers" # ... and now it runs again
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  ! grep -q '^idle=' "$PEAK_SIM_STATE_DIR/$vol"
+  stop_all
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tno record yet"
+}
+
+@test "reuse: a lab run that stopped without its after is left for 72 hours from the first sweep that sees it stopped" {
+  a_measured_stack; lab_note; age_note "$(hours 100)"; stop_all
+  sed -i '/^idle=/d' "$PEAK_SIM_STATE_DIR/$vol"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tused by a calibration; left for 72 hours"
+  set_idle "$(hours 71)"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  set_idle "$(hours 73)"
   run "$sweep" orphans
   grep -qxF "volume rm $vol" "$fake/calls"
 }

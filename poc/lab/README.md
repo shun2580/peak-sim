@@ -352,7 +352,7 @@ rehearsal (`--max-steps`) keeps them and says so.
 
 `bin/measure-calibration` and a single `bin/measure-ladder` remove nothing when they end. Each notes that it used the
 volume, and a later `sweep-volumes orphans` (at the start of the measuring scripts) removes it once no container of the lab
-has been running for 72 hours since the last run; a run within that time starts the count again. It stays while a container
+has been running for 72 hours since the last run (or, if the run stopped without its clean-up, since the first sweep that saw it stopped); a run within that time starts the count again. It stays while a container
 of the lab runs, when the run was given `PEAK_KEEP_VOLUMES=1`, and while a chain is paused at the mark. A database that was
 built and never measured has no note: it is listed as `needs-decision` until it is removed by hand, and the next sweep then
 writes `gone` for it.

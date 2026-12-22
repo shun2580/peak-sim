@@ -20,10 +20,12 @@
 #       The leftovers of runs that stopped half way. Lists every volume and what was done with it. A volume is removed only if
 #       a note links it to a run, no container of that run is running, and it either has its whole record or has been without
 #       one for PEAK_ORPHAN_MIN_AGE_HOURS (default 24), counted from the end of the run (the last `after`, or the last sweep that
-#       saw a container of the run running), and never from `register`, which comes before a run that can last longer than that.
+#       saw a container of the run running) or, for a run that stopped without an `after` (the machine went down, the process was
+#       killed), from the first sweep that saw no container of it running, whichever is latest; never from `register`, which comes
+#       before a run that can last longer than that.
 #       Everything else is listed and left alone.
 #       The volume of a --kind note is removed once no container of the lab has been seen running on it for 72 hours (or for
-#       PEAK_ORPHAN_MIN_AGE_HOURS, if that is longer), counted from the last run; the next run starts the count again.
+#       PEAK_ORPHAN_MIN_AGE_HOURS, if that is longer), counted the same way from the last run; the next run starts the count again.
 #       A name whose last row asked for a person (failed, needs-decision) and that is neither a volume nor a container any
 #       more gets a `gone` row, so that no one has to edit the table.
 #
@@ -79,16 +81,26 @@ note_get() { sed -n "s/^$2=//p" "$1"; } # $1 note file, $2 key
 # A --kind note: the runs that use a lab's database again and again. Its volume lives as long as it is used.
 is_reused() { case "$(note_get "$1" kind)" in calibration|ladder) return 0 ;; *) return 1 ;; esac; } # $1 note file
 # The last time the run was known to be alive: when it was noted, when its `after` ran, when a sweep saw its container running.
-note_used() { sed -i "s/^used=.*/used=$(date +%s)/" "$1"; } # $1 note file
-# When the wait of a volume with no record starts: the later of the note and the last sign of the run. A run can last longer than
-# the wait, so the note alone is not the end of it.
+# A sign of life also ends the idle mark below.
+note_used() { sed -i "s/^used=.*/used=$(date +%s)/; /^idle=/d" "$1"; } # $1 note file
+# The first time a sweep saw no container of the run running. A run that stopped without its `after` (the machine went down, the
+# process was killed) leaves no other mark of when it stopped, so the wait is counted from this sweep, which is never earlier
+# than the stop. Written once; the next sign of life takes it away.
+note_idle() { grep -q '^idle=' "$1" || echo "idle=$(date +%s)" >> "$1"; } # $1 note file
+# When the wait of a volume with no record starts: the latest of the note, the last sign of the run and the first sweep that saw it
+# stopped. A run can last longer than the wait, so the note alone is not the end of it; and one that stopped without an `after` can
+# have stopped a moment ago, so the last sign of life alone is not either.
 quiet_since() { # $1 note file
-  local since used
+  local since used idle
   since="$(note_get "$1" since)"
   used="$(note_get "$1" used)"
+  idle="$(note_get "$1" idle)"
   [[ "$since" =~ ^[0-9]+$ ]] || since=0
   [[ "$used" =~ ^[0-9]+$ ]] || used=0
-  echo $(( since > used ? since : used ))
+  [[ "$idle" =~ ^[0-9]+$ ]] || idle=0
+  [ "$used" -le "$since" ] || since="$used"
+  [ "$idle" -le "$since" ] || since="$idle"
+  echo "$since"
 }
 idle_hours() { echo $(( 10#$min_age_hours > 72 ? 10#$min_age_hours : 72 )); }
 
@@ -322,6 +334,7 @@ cmd_orphans() {
       row "$volume" - in-use "a container of $project is running"
       continue
     fi
+    note_idle "$note"
     if [ "$state" != running ]; then
       row "$volume" "$(size_of "$volume")" needs-decision "kept on purpose ($state)"
       decisions=$((decisions + 1))
@@ -334,9 +347,7 @@ cmd_orphans() {
       continue
     fi
     if is_reused "$note"; then
-      used="$(note_get "$note" used)"
-      [[ "$used" =~ ^[0-9]+$ ]] || used="$since"
-      if [ $(( $(date +%s) - used )) -lt $(( $(idle_hours) * 3600 )) ]; then
+      if [ $(( $(date +%s) - $(quiet_since "$note") )) -lt $(( $(idle_hours) * 3600 )) ]; then
         row "$volume" "$(size_of "$volume")" kept "used by a $(note_get "$note" kind); left for $(idle_hours) hours without a container"
         continue
       fi
