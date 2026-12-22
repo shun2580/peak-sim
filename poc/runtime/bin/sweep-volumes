@@ -87,18 +87,18 @@ note_used() { sed -i "s/^used=.*/used=$(date +%s)/; /^idle=/d" "$1"; } # $1 note
 # process was killed) leaves no other mark of when it stopped, so the wait is counted from this sweep, which is never earlier
 # than the stop. Written once; the next sign of life takes it away.
 note_idle() { grep -q '^idle=' "$1" || echo "idle=$(date +%s)" >> "$1"; } # $1 note file
-# When the wait of a volume with no record starts: the latest of the note, the last sign of the run and the first sweep that saw it
-# stopped. A run can last longer than the wait, so the note alone is not the end of it; and one that stopped without an `after` can
-# have stopped a moment ago, so the last sign of life alone is not either.
+# When the wait of a volume with no record starts: the later of the last sign of the run and the first sweep that saw it stopped.
+# The last sign of the run is never earlier than the note (`register` writes both times), and a note made before the sign was kept
+# has only the time it was made. A run can last longer than the wait, so the note alone is not the end of it; and one that stopped
+# without an `after` can have stopped a moment ago, so the last sign of life alone is not either.
 quiet_since() { # $1 note file
   local since used idle
   since="$(note_get "$1" since)"
   used="$(note_get "$1" used)"
   idle="$(note_get "$1" idle)"
   [[ "$since" =~ ^[0-9]+$ ]] || since=0
-  [[ "$used" =~ ^[0-9]+$ ]] || used=0
+  [[ "$used" =~ ^[0-9]+$ ]] && since="$used"
   [[ "$idle" =~ ^[0-9]+$ ]] || idle=0
-  [ "$used" -le "$since" ] || since="$used"
   [ "$idle" -le "$since" ] || since="$idle"
   echo "$since"
 }
