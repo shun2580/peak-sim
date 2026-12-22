@@ -19,8 +19,14 @@ printf '%s\n' "$*" >>"$f/calls"
 project_of() { sed -n 's/.*label=com\.docker\.compose\.project=\([^ ]*\).*/\1/p' <<<"$1"; }
 drop() { awk -F'\t' -v n="$2" '$1 != n' "$1" >"$1.new"; cat "$1.new" >"$1"; }
 case "$1 ${2:-}" in
-  "volume ls") cat "$f/volumes" ;;
-  "volume inspect") if [ -f "$f/created" ]; then cat "$f/created"; else date -Iseconds; fi ;;
+  "volume ls")
+    # the list of the volumes fails once (a read of Docker that fails alone: the others answer)
+    if [ -f "$f/volume_ls_fails_once" ]; then mv "$f/volume_ls_fails_once" "$f/volume_ls_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
+    cat "$f/volumes" ;;
+  "volume inspect")
+    # when the volume was made: one read fails
+    if [ -f "$f/volume_inspect_fails_once" ]; then mv "$f/volume_inspect_fails_once" "$f/volume_inspect_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
+    if [ -f "$f/created" ]; then cat "$f/created"; else date -Iseconds; fi ;;
   "volume rm")
     grep -qxF -- "$3" "$f/fail" && { echo "Error response from daemon: volume is in use" >&2; exit 1; }
     drop "$f/volumes" "$3"; echo "$3" ;;
@@ -28,8 +34,16 @@ case "$1 ${2:-}" in
   "ps -a")
     # one listing of a project's containers fails, then the daemon answers again (the listing of every container is left alone)
     if [ -f "$f/ps_a_fails_once" ] && [[ "$*" == *label=* ]]; then mv "$f/ps_a_fails_once" "$f/ps_a_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
+    # or the Nth listing of a project's containers fails (ps_a_fail_on holds N): the first is the sweep's wait, the second its removal
+    if [[ "$*" == *label=* ]]; then
+      n=$(( $(cat "$f/ps_a_n" 2>/dev/null || echo 0) + 1 )); echo "$n" >"$f/ps_a_n"
+      if [ -f "$f/ps_a_fail_on" ] && [ "$n" = "$(cat "$f/ps_a_fail_on")" ]; then : >"$f/ps_a_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
+    fi
     p="$(project_of "$*")"; awk -F'\t' -v p="$p" 'p == "" || $2 == p { print $1 }' "$f/containers" ;;
-  "ps --filter") awk -F'\t' -v p="$(project_of "$*")" '$2 == p && $3 == 1 { print $1 }' "$f/containers" ;;
+  "ps --filter")
+    # the list of the running containers fails once
+    if [ -f "$f/ps_running_fails_once" ]; then mv "$f/ps_running_fails_once" "$f/ps_running_failed"; echo "Error: daemon not answering" >&2; exit 1; fi
+    awk -F'\t' -v p="$(project_of "$*")" '$2 == p && $3 == 1 { print $1 }' "$f/containers" ;;
   "stop "*) awk -F'\t' -v OFS='\t' -v n="$2" '$1 == n { $3 = 0 } 1' "$f/containers" >"$f/c.new"; cat "$f/c.new" >"$f/containers"; echo "$2" ;;
   "rm "*)
     grep -qxF -- "$2" "$f/fail" && { echo "Error response from daemon: cannot remove" >&2; exit 1; }
@@ -38,6 +52,8 @@ case "$1 ${2:-}" in
   "inspect --format")
     # the start and the end of each container named: $f/times has name<TAB>started<TAB>finished; any other container never ran
     [ ! -f "$f/inspect_fails" ] || { echo "Error: daemon" >&2; exit 1; }
+    # when the containers ran: one read fails
+    if [ -f "$f/inspect_fails_once" ]; then mv "$f/inspect_fails_once" "$f/inspect_failed"; echo "Error: daemon" >&2; exit 1; fi
     shift 3
     for n in "$@"; do
       awk -F'\t' -v n="$n" '$1 == n { print $2; print $3; found = 1 } END { if (!found) { print "0001-01-01T00:00:00Z"; print "0001-01-01T00:00:00Z" } }' "$f/times" 2>/dev/null \
@@ -83,7 +99,12 @@ SH
 
 add_volume() { echo "$1" >>"$fake/volumes"; }
 add_container() { printf '%s\t%s\t%s\n' "$1" "$2" "${3:-0}" >>"$fake/containers"; }
-note() { "$sweep" register --project="$proj" --volume="$vol" --record="$w/rec/summary.json" --end-line="$w/rec/summary.json::\"exit\": 0" "$@"; }
+# The script compares whole seconds, and the file system stamps a record with a clock that can lag by a few milliseconds behind `date`:
+# a record written in the same second as the note could look a second older than it. So the note is written one second earlier.
+note() {
+  "$sweep" register --project="$proj" --volume="$vol" --record="$w/rec/summary.json" --end-line="$w/rec/summary.json::\"exit\": 0" "$@" || return
+  [ ! -f "$PEAK_SIM_STATE_DIR/$vol" ] || sed -i "s/^since=\(.*\)/since=$(( $(sed -n 's/^since=//p' "$PEAK_SIM_STATE_DIR/$vol") - 1 ))/" "$PEAK_SIM_STATE_DIR/$vol"
+}
 a_measured_stack() { add_volume "$vol"; add_container "$proj-measure-db-1" "$proj"; add_container "$proj-measure-php-1" "$proj"; }
 write_record() { echo '{ "exit": 0 }' >"$w/rec/summary.json"; }
 removals() { grep -E '^(volume rm|rm|stop) ' "$fake/calls" || true; }
@@ -799,28 +820,96 @@ ran() { # $1 container, $2 and $3 how many hours ago it started and ended; docke
   table_has "\t$vol\t1.5GB\tkept\tno record yet"
 }
 
-@test "last run: when the daemon does not say when the containers ran, nothing is removed" {
-  a_measured_stack; lab_note; stop_all
-  age_note "$(hours 100)"
-  : >"$fake/inspect_fails"
+# --- a read of Docker that fails stands for nothing: the volume is kept, the read is named, the next sweep decides again ------
+# Six reads stand between the sweep and a removal. In each test below ONE of them fails, once, while the others answer; the volume of a
+# calibration's lab that nobody has used for 100 hours (due for removal after 72) must then stay, with the table and standard error
+# naming the read, and the next sweep, in which the read works, removes the very same volume.
+a_due_lab() { a_measured_stack; lab_note; stop_all; age_note "$(hours 100)"; }
+removed_by_the_next_sweep() {
   run "$sweep" orphans
-  [ -z "$(removals)" ]
-  grep -qxF "$vol" "$fake/volumes"
-}
-
-@test "last run: when the daemon cannot list the containers of an old calibration's lab, nothing is removed, and the table and stderr say so" {
-  a_measured_stack; lab_note; stop_all
-  age_note "$(hours 100)" # old enough to be removed, if the list had been empty
-  : >"$fake/ps_a_fails_once"
-  run "$sweep" orphans
-  [ -f "$fake/ps_a_failed" ] # the stand-in's listing did fail, once, inside the sweep
-  [ -z "$(removals)" ]
-  grep -qxF "$vol" "$fake/volumes"
-  table_has "\t$vol\t1.5GB\tkept\tthe containers of $proj could not be listed"
-  [[ "$output" == *"the containers of $proj could not be listed"* ]]
-  run "$sweep" orphans # the daemon answers again: the same volume is now removed, so the failed listing alone is what kept it
   [ "$status" -eq 0 ]
   grep -qxF "volume rm $vol" "$fake/calls"
+  ! grep -qxF "$vol" "$fake/volumes"
+}
+
+@test "read fails: the volume list" {
+  a_due_lab
+  : >"$fake/volume_ls_fails_once"
+  run "$sweep" orphans
+  [ "$status" -eq 1 ]
+  [ -f "$fake/volume_ls_failed" ] # that read did fail, once, inside the sweep
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  [[ "$output" == *"the volumes could not be listed"* ]]
+  table_has "\t\\(all volumes\\)\t-\tfailed\tthe volumes could not be listed"
+  removed_by_the_next_sweep
+}
+
+@test "read fails: the running containers" {
+  a_due_lab
+  : >"$fake/ps_running_fails_once"
+  run "$sweep" orphans
+  [ "$status" -eq 1 ]
+  [ -f "$fake/ps_running_failed" ]
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  [[ "$output" == *"the running containers of $proj could not be listed"* ]]
+  table_has "\t$vol\t-\tfailed\tthe running containers of $proj could not be listed"
+  removed_by_the_next_sweep
+}
+
+@test "read fails: the containers of the wait" {
+  a_due_lab # old enough to be removed, if the list had been empty
+  echo 1 >"$fake/ps_a_fail_on" # the first listing of the project's containers is the sweep's wait
+  run "$sweep" orphans
+  [ "$status" -eq 0 ] # kept by this sweep, which is not a failure to remove
+  [ -f "$fake/ps_a_failed" ]
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  [[ "$output" == *"the containers of $proj could not be listed for the wait"* ]]
+  table_has "\t$vol\t1.5GB\tkept\tthe containers of $proj could not be listed for the wait"
+  removed_by_the_next_sweep
+}
+
+@test "read fails: the containers of the removal" {
+  a_due_lab
+  echo 2 >"$fake/ps_a_fail_on" # the second listing is the one the removal makes, after the wait was answered
+  run "$sweep" orphans
+  [ "$status" -eq 1 ]
+  [ -f "$fake/ps_a_failed" ]
+  [ -z "$(removals)" ] # not a stop, not an rm, not a volume rm
+  grep -qxF "$vol" "$fake/volumes"
+  [ -s "$fake/containers" ]
+  [[ "$output" == *"COULD NOT REMOVE $vol"* ]]
+  [[ "$output" == *"the containers of $proj could not be listed for the removal"* ]]
+  table_has "\t$vol\t1.5GB\tfailed\tthe containers of $proj could not be listed for the removal"
+  removed_by_the_next_sweep
+}
+
+@test "read fails: when the containers ran" {
+  a_due_lab
+  : >"$fake/inspect_fails_once"
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  [ -f "$fake/inspect_failed" ]
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  [[ "$output" == *"the daemon did not say when the containers of $proj ran"* ]]
+  table_has "\t$vol\t1.5GB\tkept\tthe daemon did not say when the containers of $proj ran"
+  removed_by_the_next_sweep
+}
+
+@test "read fails: when the volume was made" {
+  a_due_lab
+  : >"$fake/volume_inspect_fails_once"
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  [ -f "$fake/volume_inspect_failed" ]
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  [[ "$output" == *"when $vol was made cannot be read"* ]]
+  table_has "\t$vol\t1.5GB\tneeds-decision\twhen the volume was made cannot be read"
+  removed_by_the_next_sweep
 }
 
 @test "last run: when the daemon cannot list the containers of an old run with no record, nothing is removed, and the table and stderr say so" {
