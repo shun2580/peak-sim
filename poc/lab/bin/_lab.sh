@@ -95,7 +95,49 @@ compose() {
   local files=() f IFS=:
   for f in ${PEAK_LAB_COMPOSE_FILES:-$LAB_DIR/compose/lab.compose.yaml}; do files+=(-f "$f"); done
   unset IFS
+  # Every container and volume of a measurement starts with peak-, so that leftovers can be told from other work.
+  local arg
+  for arg in "$@"; do
+    if [ "$arg" = up ] && { [[ "$PEAK_LAB_PROJECT" != peak-* ]] || [[ "$PEAK_LAB_PREFIX" != peak-* ]]; }; then
+      echo "lab: PEAK_LAB_PROJECT and PEAK_LAB_PREFIX must start with peak- (got '$PEAK_LAB_PROJECT', '$PEAK_LAB_PREFIX'); nothing was started" >&2
+      return 1
+    fi
+  done
+  # Whatever starts, stops or recreates the lab's containers (bin/up, bin/down, bin/use-db, a stop or restart by hand) is a use of the lab.
+  local uses=0 rc
+  for arg in "$@"; do
+    case "$arg" in up|down|stop|start|restart|kill|create|run) uses=1 ;; esac
+  done
+  [ "$uses" = 0 ] || lab_note_use
   docker compose -p "$PEAK_LAB_PROJECT" "${files[@]}" "$@"
+  rc=$?
+  [ "$uses" = 0 ] || lab_note_use # after it too: a `down` removes the containers, and this is the last time they ran
+  return "$rc"
+}
+
+# The clean-up by name of the lab's containers and data volume once a measurement's record is on disk (bin/sweep-volumes).
+lab_sweep() { bash "$LAB_DIR/../runtime/bin/sweep-volumes" "$@"; }
+LAB_VOLUME="${PEAK_LAB_PREFIX}-dbdata"
+
+# The wait of `sweep-volumes orphans` for a database that is used again and again (72 hours without a container) is counted from the
+# last time the lab's containers ran. Nothing but this wrapper sees them go when `down` removes them, and the measuring scripts are
+# not the only ones that use the lab (bin/up, bin/use-db, bin/entry-check, a probe by hand). So every start, stop, restart or
+# recreation through compose sets the time of use of the data volume's note, if there is one, and takes away the idle mark, exactly as
+# `sweep-volumes` does itself (note_used there): one rewrite of the file. A lab with no note is left alone: no note, no removal.
+lab_note_use() {
+  local note="${PEAK_SIM_STATE_DIR:-$HOME/.cache/peak-sim/volumes}/$LAB_VOLUME"
+  [ -f "$note" ] || return 0
+  sed -i -e "\$a used=$(date +%s)" -e '/^used=/d' -e '/^idle=/d' "$note" 2>/dev/null || true # the append first: see note_used
+}
+
+# For bin/measure-calibration and bin/measure-ladder: they use the database again and again and leave no record that ends its
+# life. They note that they use the volume before they measure and again when they end; `sweep-volumes orphans` removes it once
+# no container has used it for 72 hours. Inside bin/measure-ladder-chain the chain holds the note, so its steps take none.
+lab_sweep_reuse() { # $1 = calibration|ladder
+  [ "${PEAK_LAB_NOTE_HELD:-0}" != 1 ] || return 0
+  lab_sweep register --kind="$1" --project="$PEAK_LAB_PROJECT" --volume="$LAB_VOLUME" || true
+  trap 'lab_sweep after --volume="$LAB_VOLUME" --code=$? || true' EXIT
+  lab_sweep orphans || true   # after the note: the database this run is about to use is never a leftover
 }
 
 require_app() {

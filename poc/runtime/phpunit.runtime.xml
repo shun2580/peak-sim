@@ -14,6 +14,12 @@
          failOnRisky="true"
          failOnIncomplete="true"
          cacheResult="false">
+    <!-- The scripts under test note and remove measurement volumes (bin/sweep-volumes). Tests never use the notes or
+         the table of the person who runs them, so no test can remove a volume of a real measurement. -->
+    <php>
+        <env name="PEAK_SIM_STATE_DIR" value="/tmp/peak-sim-tests/state" force="true"/>
+        <env name="PEAK_SIM_LOG_DIR" value="/tmp/peak-sim-tests/logs" force="true"/>
+    </php>
     <testsuites>
         <testsuite name="RuntimeUnit">
             <directory>tests/Unit</directory>

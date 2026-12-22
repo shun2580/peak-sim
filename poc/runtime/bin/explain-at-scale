@@ -59,7 +59,8 @@ usage: bin/explain-at-scale --capture=<capture.json> --tasks=<tasks.json> --app=
   --project-prefix=<p>   compose project prefix (default peak-eas; PEAK_COMPOSE_PROJECT in the environment names the project itself)
   --keep-db              do not drop each database after its plans are taken
   --keep-stack           leave the stack up afterwards (tear it down with PEAK_COMPOSE_PROJECT=<project> bin/stack down, add --purge to drop the volume)
-  --purge                also remove the database volume when the run ends (without it the volume is kept: <project>_measure-dbdata);
+  --purge                also remove the database volume when the run ends, record or not (without it the volume
+                         <project>_measure-dbdata is removed only once the record is on disk; PEAK_KEEP_VOLUMES=1 keeps it);
                          not with --keep-stack
   --help                 this text
 record, <out>/<label>/:
@@ -121,7 +122,7 @@ case "$out" in /*) ;; *) fail_usage "--out must be an absolute path" ;; esac
 [[ "$small" =~ ^[0-9]{1,7}$ ]] && [ "$((10#$small))" -ge 1 ] || fail_usage "--small-scale must be a positive integer"
 [ "$((10#$small))" -lt "$((10#$scale))" ] || fail_usage "--small-scale must be smaller than --scale"
 [[ "$label" =~ ^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$ ]] || fail_usage "--label is letters, digits, - and _"
-[[ "$prefix" =~ ^[a-z0-9][a-z0-9_-]{0,20}$ ]] || fail_usage "--project-prefix is lowercase letters, digits, - and _"
+[[ "$prefix" =~ ^peak-[a-z0-9_-]{0,16}$ ]] || fail_usage "--project-prefix is lowercase letters, digits, - and _, starting with peak-"
 if [ -n "$profile" ]; then [[ "$profile" =~ ^[a-z][a-z0-9_-]{0,30}$ ]] || fail_usage "--profile takes the name of a file in profiles/ (lowercase letters, digits, - and _)"; fi
 if [ -n "$data" ]; then case "$data" in generator|seeder) ;; *) fail_usage "--data takes generator or seeder" ;; esac; fi
 if [ -n "$base" ]; then [[ "$base" =~ ^[1-9][0-9]{0,3}$ ]] || fail_usage "--base must be a positive integer"; fi
@@ -164,12 +165,15 @@ export PEAK_MEASURE_RUN_ID="$run_id"
 source "$here/_stack.sh"
 export PEAK_MEASURE_APP_KEY="$(peak_app_key_for_run "$run_id")"   # passed by name below: on no command line, never printed
 
+sweep_orphans
 # Before the output goes to the record (a refusal is for the person at the terminal), and before the clean-up trap is set.
 refuse_if_kept_volume || { echo "finished=$(now_iso) exit=2" >> "$run_root/run.txt"; exit 2; }
 
 exec > >(tee -a "$run_root/run.log") 2>&1
 
-teardown() { [ "$keep" = 1 ] || stack_down "$purge" >/dev/null 2>&1; }
+sweep_register --state="$([ "$keep" = 1 ] || [ "$keep_db" = 1 ] && echo keep || echo running)" \
+  --record="$run_root/explain.json" --end-line="$run_root/run.txt::^finished=.* exit=0\$"
+teardown() { local code=$?; [ "$keep" = 1 ] && return 0; stack_down "$purge" >/dev/null 2>&1 || true; sweep_after "$code"; }
 trap teardown EXIT
 
 mysql_root() { MYSQL_PWD="$PEAK_MEASURE_DB_ROOT_PASSWORD" compose exec -T -e MYSQL_PWD measure-db mysql -uroot -N -B "$@"; }

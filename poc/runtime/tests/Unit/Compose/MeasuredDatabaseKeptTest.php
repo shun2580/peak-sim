@@ -12,7 +12,8 @@ use PHPUnit\Framework\TestCase;
  *
  * `StackTeardownTest` keeps a clean-up from removing the database *volume*. This keeps the run from dropping the *databases in
  * it*: the driver used to drop each database as soon as its routes were measured, and `bin/inner/cleanup.php` ran at the end of
- * every run, so a volume could be kept with no database in it. Now only `--purge` does either.
+ * every run, so a volume could be kept with no database in it. Now only `--purge` drops a measured database or runs that clean-up
+ * (the volume itself is also removed by `bin/sweep-volumes` once the run's record is on disk; see `StackTeardownTest`).
  *
  * No Docker and no database: `docker` is a stand-in that records what it was asked to do and never passes anything on, so
  * nothing here can drop a database or a volume, whichever flag is given.

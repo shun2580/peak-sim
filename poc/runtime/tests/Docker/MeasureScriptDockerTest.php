@@ -77,6 +77,28 @@ final class MeasureScriptDockerTest extends StackTestCase
         $this->assertSame('', self::volumesOf($project), '--purge removes the database volume');
     }
 
+    public function testTheVolumeOfARunWithACompleteRecordIsRemovedByName(): void
+    {
+        $project = self::devProject(((string) getenv('PEAK_COMPOSE_PROJECT') ?: self::DEV_PROJECT_PREFIX) . '-script-swept');
+        $out = self::$work . '/swept';
+        $logs = self::$work . '/swept-logs';
+        $env = ['PEAK_KEEP_VOLUMES' => '0', 'PEAK_SIM_STATE_DIR' => self::$work . '/swept-state', 'PEAK_SIM_LOG_DIR' => $logs,
+            'PEAK_COMPOSE_PROJECT' => $project, 'PEAK_OUT_DIR' => $out, 'PEAK_COMPOSE_FILE' => self::runtimeDir() . '/compose/measure.compose.yaml'];
+        try {
+            $result = self::exec(
+                ['bash', self::runtimeDir() . '/bin/measure', ...self::analysis(), '--out=' . $out, '--data=seeder', '--scales=5,10,20', '--only=/ok/eager'],
+                $env,
+            );
+            self::evidence('measure', 'bin-measure-volume-swept.txt', self::transcript('bin/measure (no --purge, the record complete)', [$result[0], substr($result[1], -1500), substr($result[2], -1500)]));
+            $this->assertSame(0, $result[0], $result[1] . $result[2]);
+            $this->assertSame('', self::volumesOf($project), 'the volume is removed once the record is on disk');
+            $this->assertMatchesRegularExpression('/\t' . preg_quote($project . '_measure-dbdata', '/') . '\t[^\t]+\tremoved\t/', (string) file_get_contents($logs . '/volume-sweep.tsv'));
+        } finally {
+            self::devProject($project);
+            self::exec(['bash', self::runtimeDir() . '/bin/stack', 'down', '--purge'], $env);
+        }
+    }
+
     /** The names of the volumes that belong to a compose project, one per line. */
     private static function volumesOf(string $project): string
     {
@@ -89,7 +111,8 @@ final class MeasureScriptDockerTest extends StackTestCase
     {
         $project = self::devProject(((string) getenv('PEAK_COMPOSE_PROJECT') ?: self::DEV_PROJECT_PREFIX) . '-script-keep');
         $out = self::$work . '/keep';
-        $env = ['PEAK_COMPOSE_PROJECT' => $project, 'PEAK_OUT_DIR' => $out, 'PEAK_COMPOSE_FILE' => self::runtimeDir() . '/compose/measure.compose.yaml'];
+        // a run that leaves its record has its volume removed; this test is about a volume that is still there
+        $env = ['PEAK_KEEP_VOLUMES' => '1', 'PEAK_COMPOSE_PROJECT' => $project, 'PEAK_OUT_DIR' => $out, 'PEAK_COMPOSE_FILE' => self::runtimeDir() . '/compose/measure.compose.yaml'];
         try {
             $result = self::exec(
                 ['bash', self::runtimeDir() . '/bin/measure', ...self::analysis(), '--out=' . $out, '--data=seeder', '--scales=5,10,20', '--only=/ok/eager'],
