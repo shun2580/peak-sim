@@ -206,6 +206,58 @@ kept_after() { # $1 exit code of the run; nothing may be removed
   table_has "\t$vol\t1.5GB\tremoved\ta run that stopped half way"
 }
 
+# the 24 hours are counted from the end of the run: a note made 30 hours ago says when the run began, not when it ended
+age_used() { sed -i "s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DIR/$vol"; }
+
+@test "orphans: a run that began 30 hours ago and has just ended is left, and removed 24 hours after its end" {
+  a_measured_stack; note; age_note "$((30 * 3600))" # the run has ended: its containers are stopped, it left no record
+  run "$sweep" after --volume="$vol" --code=1
+  [ "$status" -eq 0 ]
+  [ -z "$(removals)" ]
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tno record yet; left for 24 hours from the end of the run"
+  age_used "$((23 * 3600))"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  age_used "$((25 * 3600))"
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  grep -qxF "volume rm $vol" "$fake/calls"
+  [ ! -s "$fake/containers" ]
+  table_has "\t$vol\t1.5GB\tremoved\ta run that stopped half way: no record 24 hours after its end"
+}
+
+@test "orphans: a run that exited 0 and left no record is counted the same way" {
+  a_measured_stack; note; age_note "$((30 * 3600))"
+  run "$sweep" after --volume="$vol" --code=0
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tno record yet"
+}
+
+@test "orphans: a sweep that sees a container of the run running counts the 24 hours from that sweep" {
+  a_measured_stack; sed -i 's/\t0$/\t1/' "$fake/containers"; note; age_note "$((30 * 3600))" # the containers are running
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t-\tin-use\t"
+  sed -i 's/\t1$/\t0/' "$fake/containers"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tno record yet"
+  age_used "$((25 * 3600))"
+  run "$sweep" orphans
+  grep -qxF "volume rm $vol" "$fake/calls"
+}
+
+@test "orphans: a note with no time of use (made before it was kept) is counted from the note" {
+  a_measured_stack; sed -i 's/\t1$/\t0/' "$fake/containers"; note; age_note "$((30 * 3600))"
+  sed -i '/^used=/d' "$PEAK_SIM_STATE_DIR/$vol"
+  run "$sweep" orphans
+  grep -qxF "volume rm $vol" "$fake/calls"
+}
+
 @test "orphans: PEAK_ORPHAN_MIN_AGE_HOURS makes the wait longer and never shorter than 24 hours" {
   a_measured_stack; sed -i 's/\t1$/\t0/' "$fake/containers"; note; age_note "$((23 * 3600))"
   PEAK_ORPHAN_MIN_AGE_HOURS=0 run "$sweep" orphans
