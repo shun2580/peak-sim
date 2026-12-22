@@ -106,8 +106,9 @@ container any more, the next sweep writes a `gone` row for it: whoever reads the
 edit the table. At the start of each run `bin/sweep-volumes orphans` lists the volumes left behind: it removes
 one only if a note links it to a run, no container of that run is running, and it has either its whole record or has had
 none for 24 hours, counted from the end of the run: the run's own clean-up, or the last sweep that saw one of its containers
-running, or, for a run that stopped without its clean-up (the machine went down, the process was killed), the first sweep that
-saw none of its containers running, whichever is latest; never from the start of the run, which can be longer than that; everything else is listed and left alone. A volume not named `peak-...` is never removed. Every compose
+running, or the latest start or end of a container of the run that is still there, or, for a run that stopped without its
+clean-up (the machine went down, the process was killed), the first sweep that saw none of its containers running, whichever is
+latest; never from the start of the run, which can be longer than that; everything else is listed and left alone. A volume not named `peak-...` is never removed. Every compose
 project the scripts start is named `peak-...` and carries the measurement's id (the run id for `bin/measure`,
 `bin/capture` and `bin/selfcheck`; the `--label` for `bin/explain-at-scale` and `bin/variance-run`). The rest of this section is what happens to a volume that is kept.
 

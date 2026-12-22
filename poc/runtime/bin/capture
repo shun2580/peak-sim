@@ -58,7 +58,7 @@ usage: bin/capture --app=<dir> --static=<analysis.json> [options]
                          (without it they are kept until the run's record is on disk, then their volume <project>_measure-dbdata
                          is removed; a run without a complete record, or PEAK_KEEP_VOLUMES=1, keeps them); not with --keep-stack
   --help                 this text
-environment: PEAK_COMPOSE_PROJECT (default peak-capture), PHP_VERSION (default 8.3), PEAK_PHP_IMAGE (an already built image)
+environment: PEAK_COMPOSE_PROJECT (default peak-capture-<run id>), PHP_VERSION (default 8.3), PEAK_PHP_IMAGE (an already built image)
 output (in --out): capture.json, capture-taps/ (one record per route and scale), and the usual record of bin/measure
              (attempts.jsonl, routes.jsonl, report.md, summary.json, tasks.json)
 exit codes: as bin/measure (0 done / 2 usage / 10 refused / 11 preflight or stack / 12 app did not start / 13 build / 14 not rolled back);

@@ -55,7 +55,7 @@ usage: bin/measure --app=<dir> --static=<analysis.json> [options]
                          (without it they are kept until the run's record is on disk, then their volume <project>_measure-dbdata
                          is removed; a run without a complete record, or PEAK_KEEP_VOLUMES=1, keeps them); not with --keep-stack
   --help                 this text
-environment: PEAK_COMPOSE_PROJECT (default peak-measure), PHP_VERSION (default 8.3, the image the app runs in),
+environment: PEAK_COMPOSE_PROJECT (default peak-measure-<run id>), PHP_VERSION (default 8.3, the image the app runs in),
              PEAK_PHP_IMAGE (run in another, already built image; see bin/stack build-image)
 exit codes:
    0  done

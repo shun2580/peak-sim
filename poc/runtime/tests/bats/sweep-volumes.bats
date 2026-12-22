@@ -32,6 +32,14 @@ case "$1 ${2:-}" in
     grep -qxF -- "$2" "$f/fail" && { echo "Error response from daemon: cannot remove" >&2; exit 1; }
     drop "$f/containers" "$2"; echo "$2" ;;
   "inspect -f") echo PEAK_LAB_SCALE=10000 ;;
+  "inspect --format")
+    # the start and the end of each container named: $f/times has name<TAB>started<TAB>finished; any other container never ran
+    [ ! -f "$f/inspect_fails" ] || { echo "Error: daemon" >&2; exit 1; }
+    shift 3
+    for n in "$@"; do
+      awk -F'\t' -v n="$n" '$1 == n { print $2; print $3; found = 1 } END { if (!found) { print "0001-01-01T00:00:00Z"; print "0001-01-01T00:00:00Z" } }' "$f/times" 2>/dev/null \
+        || { echo "0001-01-01T00:00:00Z"; echo "0001-01-01T00:00:00Z"; }
+    done ;;
   "exec -i")
     case "$*" in
       *"ladder.php scenario"*) echo "10000 odd80" ;;
@@ -734,4 +742,157 @@ SH
   [ "$status" -eq 13 ]
   [ -z "$(removals)" ]
   grep -qxF peak-lab-dbdata "$fake/volumes"
+}
+
+# --- the wait is counted from the last time a container of the project ran ------------------------------------------------
+
+ran() { # $1 container, $2 and $3 how many hours ago it started and ended; docker says the time with nanoseconds
+  printf '%s\t%s\t%s\n' "$1" "$(date -u -d "@$(($(date +%s) - $2 * 3600))" +%Y-%m-%dT%H:%M:%S.123456789Z)" "$(date -u -d "@$(($(date +%s) - $3 * 3600))" +%Y-%m-%dT%H:%M:%S.987654321Z)" >>"$fake/times"
+}
+
+@test "last run: a stopped container of a lab database that ended 10 hours ago holds the 72 hours, whatever the note says" {
+  a_measured_stack; lab_note; stop_all
+  age_note "$(hours 100)" # the note and the sweep that saw it stopped are 100 hours old
+  ran "$proj-measure-db-1" 12 10
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  table_has "\t$vol\t1.5GB\tkept\tused by a calibration; left for 72 hours"
+}
+
+@test "last run: when the stopped containers ended more than 72 hours ago the lab database is removed" {
+  a_measured_stack; lab_note; stop_all
+  age_note "$(hours 100)"
+  ran "$proj-measure-db-1" 90 80
+  ran "$proj-measure-php-1" 80 73
+  run "$sweep" orphans
+  [ "$status" -eq 0 ]
+  grep -qxF "volume rm $vol" "$fake/calls"
+}
+
+@test "last run: it holds the 24 hours of a run with no record too" {
+  a_measured_stack; note; stop_all
+  age_note "$(hours 30)"
+  ran "$proj-measure-php-1" 40 2
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tkept\tno record yet"
+}
+
+@test "last run: when the daemon does not say when the containers ran, nothing is removed" {
+  a_measured_stack; lab_note; stop_all
+  age_note "$(hours 100)"
+  : >"$fake/inspect_fails"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+}
+
+# the lab's own helper: every start, stop, restart or recreation through it is a use of the lab
+lab_compose() { # the real _lab.sh, with the stand-in docker; $@ is what compose is given
+  PEAK_REPO_ROOT="$w/repo" PEAK_LAB_STATE_DIR="$w/labstate" PEAK_LAB_OUT_DIR="$w/labout" PEAK_LAB_COMPOSE_FILES="$w/lab.compose.yaml" \
+    bash -c 'source "$1"; shift; compose "$@"' _ "$repo/poc/lab/bin/_lab.sh" "$@"
+}
+note_value() { sed -n "s/^$1=//p" "$PEAK_SIM_STATE_DIR/$vol"; }
+
+@test "lab compose: a lab brought up and down between two sweeps is not removed by the second one" {
+  vol=peak-lab-dbdata; proj=peak-lab
+  mkdir -p "$w/repo"; add_volume "$vol"; lab_note; age_note "$(hours 100)" # a calibration ended 100 hours ago; a sweep saw the lab stopped then
+  lab_compose up -d
+  lab_compose down --remove-orphans
+  [ "$(note_value used)" -ge $(($(date +%s) - 60)) ]
+  [ -z "$(note_value idle)" ]
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  grep -qxF "$vol" "$fake/volumes"
+  table_has "\t$vol\t1.5GB\tkept\tused by a calibration; left for 72 hours"
+  # 71 hours after that down the volume is still there, and 73 hours after it, it goes
+  sed -i "s/^used=.*/used=$(($(date +%s) - $(hours 71)))/" "$PEAK_SIM_STATE_DIR/$vol"; set_idle "$(hours 71)"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  sed -i "s/^used=.*/used=$(($(date +%s) - $(hours 73)))/" "$PEAK_SIM_STATE_DIR/$vol"; set_idle "$(hours 73)"
+  run "$sweep" orphans
+  grep -qxF "volume rm $vol" "$fake/calls"
+}
+
+@test "lab compose: up, down, stop, start and restart each note the use and take the idle mark away; ps and exec do not" {
+  vol=peak-lab-dbdata; proj=peak-lab
+  mkdir -p "$w/repo"; add_volume "$vol"; lab_note
+  local c
+  for c in up down stop start restart; do
+    age_note "$(hours 100)"
+    lab_compose "$c"
+    [ "$(note_value used)" -ge $(($(date +%s) - 60 )) ] || { echo "$c did not note the use"; false; }
+    [ -z "$(note_value idle)" ] || { echo "$c left the idle mark"; false; }
+  done
+  for c in ps logs exec config; do
+    age_note "$(hours 100)"
+    lab_compose "$c"
+    [ "$(note_value used)" -lt $(($(date +%s) - $(hours 99))) ] || { echo "$c noted a use"; false; }
+    [ -n "$(note_value idle)" ]
+  done
+}
+
+@test "lab compose: a failed start still notes the use, keeps its exit code, and a lab with no note gets none" {
+  vol=peak-lab-dbdata; proj=peak-lab
+  mkdir -p "$w/repo"
+  run lab_compose up -d
+  [ "$status" -eq 0 ]
+  [ ! -e "$PEAK_SIM_STATE_DIR/$vol" ]
+  printf '#!/usr/bin/env bash\nexit 5\n' >"$w/bin/docker"
+  add_volume "$vol"; lab_note
+  run lab_compose up -d
+  [ "$status" -eq 5 ]
+  [ "$(note_value used)" -ge $(($(date +%s) - 60)) ]
+}
+
+@test "lab compose: a note with no time of use gets one" {
+  vol=peak-lab-dbdata; proj=peak-lab
+  mkdir -p "$w/repo"; add_volume "$vol"; lab_note
+  sed -i '/^used=/d' "$PEAK_SIM_STATE_DIR/$vol"
+  lab_compose down
+  [ "$(grep -c '^used=' "$PEAK_SIM_STATE_DIR/$vol")" -eq 1 ]
+  [ "$(note_value used)" -ge $(($(date +%s) - 60)) ]
+  grep -qx 'project=peak-lab' "$PEAK_SIM_STATE_DIR/$vol"
+}
+
+# --- a database that was asked to be kept stays kept -----------------------------------------------------------------------
+
+@test "keep: a calibration or a ladder on a database kept on purpose does not make it a leftover again" {
+  add_volume "$vol"; note --state=keep
+  lab_note
+  grep -qx 'state=keep' "$PEAK_SIM_STATE_DIR/$vol"
+  lab_note ladder
+  run "$sweep" after --volume="$vol" --code=0
+  age_note "$(hours 500)"
+  run "$sweep" orphans
+  [ -z "$(removals)" ]
+  table_has "\t$vol\t1.5GB\tneeds-decision\tkept on purpose \\(keep\\)"
+  # build-db forgets the note: new material, and then the next calibration is a plain one
+  "$sweep" forget --volume="$vol"
+  lab_note
+  grep -qx 'state=running' "$PEAK_SIM_STATE_DIR/$vol"
+}
+
+# --- the end mark of an appended log belongs to this run -----------------------------------------------------------------------
+
+@test "end line: a line of an earlier run in an appended log is not this run's end" {
+  a_measured_stack
+  echo '2026-12-01T10:00:00+09:00 CHAIN DONE (s-1) run=111-1' >"$w/rec/chain.log"
+  "$sweep" register --project="$proj" --volume="$vol" --record="$w/rec/chain.log" --end-line="$w/rec/chain.log::CHAIN DONE \\(.*run=222-2\$"
+  echo '2026-12-22T10:00:00+09:00 CHAIN START' >>"$w/rec/chain.log"
+  kept_after 0
+  echo '2026-12-22T11:00:00+09:00 CHAIN DONE (s-1) run=222-2' >>"$w/rec/chain.log"
+  run "$sweep" after --volume="$vol" --code=0
+  grep -qxF "volume rm $vol" "$fake/calls"
+}
+
+@test "wiring chain: the end line is tied to this chain's run, and a chain.log from an earlier chain does not end it" {
+  a_chain
+  echo '2026-12-01T10:00:00+09:00 CHAIN DONE (s-1 s-2) run=111-1' >"$out/run/chain.log"
+  chain
+  [ "$status" -eq 0 ]
+  mark="$(sed -n 's/.* CHAIN DONE (s-1 s-2) run=//p' "$out/run/chain.log" | tail -n 1)"
+  [[ "$mark" =~ ^[0-9]+-[0-9]+$ ]] && [ "$mark" != 111-1 ]
+  grep -qxF "volume rm peak-lab-dbdata" "$fake/calls"
 }

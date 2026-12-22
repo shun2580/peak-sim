@@ -98,7 +98,9 @@ finish() { touch "$W/chain.done"; }
 # THE CLEAN-UP (bin/sweep-volumes): after the last scenario, and only then, the lab's containers and its data volume are removed by name. What shows
 # the record is complete: the line CHAIN DONE in chain.log and a ladder.json of every scenario, all written by this run. A chain that stops keeps
 # everything and says so; a stop at the mark and a rehearsal (--max-steps) also keep it. PEAK_KEEP_VOLUMES=1 keeps it on purpose.
-records=(--record="$W/chain.log" --end-line="$W/chain.log::CHAIN DONE \\(")
+# chain.log is appended to, so the end line carries a mark of this run: the CHAIN DONE of an earlier chain in the same directory does not count.
+run_mark="$(date +%s)-$$"
+records=(--record="$W/chain.log" --end-line="$W/chain.log::CHAIN DONE \\(.*run=$run_mark\$")
 ladder_dir="${ladder_out:-$PEAK_LAB_OUT_DIR/ladder}"
 case "$ladder_dir" in /*) ;; *) ladder_dir="$PWD/$ladder_dir" ;; esac
 for sc in $scenarios; do records+=(--record="$ladder_dir/$sc-$scale/ladder.json"); done
@@ -166,7 +168,7 @@ for sc in $scenarios; do
   fi
   remaining=("${remaining[@]:1}")
 done
-log "CHAIN DONE ($scenarios)"
+log "CHAIN DONE ($scenarios) run=$run_mark"
 [ -z "$max_steps" ] || held="a rehearsal (--max-steps), not a whole measurement"
 finish
 exit 0
