@@ -253,9 +253,9 @@ age_used() { sed -i "s/^used=.*/used=$(($(date +%s) - $1))/" "$PEAK_SIM_STATE_DI
   grep -qxF "volume rm $vol" "$fake/calls"
 }
 
-@test "orphans: a note with no time of use (made before it was kept) is counted from the note" {
+@test "orphans: a note with no time of use (made before it was kept) is counted from the note or the first sweep that sees it stopped, whichever is later" {
   a_measured_stack; sed -i 's/\t1$/\t0/' "$fake/containers"; note; age_note "$((30 * 3600))"
-  sed -i '/^used=/d' "$PEAK_SIM_STATE_DIR/$vol"
+  sed -i '/^used=/d; /^idle=/d' "$PEAK_SIM_STATE_DIR/$vol"
   run "$sweep" orphans
   [ -z "$(removals)" ]
   set_idle "$((25 * 3600))"

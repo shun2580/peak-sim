@@ -44,7 +44,8 @@ last() { awk -F'\t' -v n="$1" '$2 == n { a = $4 } END { print a }' "$PEAK_SIM_LO
 size() { awk -F'\t' -v n="$1" '$2 == n { s = $3 } END { print s }' "$PEAK_SIM_LOG_DIR/volume-sweep.tsv"; }
 there() { docker volume inspect "$1"; }
 gone() { ! docker volume inspect "$1"; }
-set_back() { sed -i "s/^used=.*/used=$(($(date +%s) - 73 * 3600))/" "$PEAK_SIM_STATE_DIR/$used_volume"; }
+# the note says the last container was seen 73 hours ago, and that a sweep first saw the volume without one at the same time
+set_back() { sed -i "s/^used=.*/used=$(($(date +%s) - 73 * 3600))/; /^idle=/d" "$PEAK_SIM_STATE_DIR/$used_volume"; echo "idle=$(($(date +%s) - 73 * 3600))" >>"$PEAK_SIM_STATE_DIR/$used_volume"; }
 
 docker volume create "$used_volume" >/dev/null || exit 2
 docker create --rm --pull=never --network none --name "$held" --label "com.docker.compose.project=$p" -v "$used_volume:/d:ro" "$image" sleep 60 >/dev/null || exit 2
