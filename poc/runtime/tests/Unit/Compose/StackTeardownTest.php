@@ -9,8 +9,10 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * What a run leaves behind. The database of a measurement can take hours to build, so a clean-up must never remove it
- * unless it is told to: `bin/stack down` and the end of `bin/measure`, `bin/capture`, `bin/explain-at-scale` and
- * `bin/variance-run` keep the database volume, and only `--purge` removes it.
+ * unless it is told to or its record is safe: `bin/stack down` and the end of `bin/measure`, `bin/capture`,
+ * `bin/explain-at-scale` and `bin/variance-run` keep the database volume, and `--purge` removes it. The one other way is
+ * `bin/sweep-volumes` (see `ALLOWED`), which removes a volume once the run's record is on disk, or after its waits, unless
+ * `PEAK_KEEP_VOLUMES=1`.
  *
  * No Docker needed: `docker` is a stand-in that records what it was asked to do (and never passes anything on). The first
  * assertion of every test run is that the stand-in is the `docker` the scripts find.

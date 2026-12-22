@@ -133,11 +133,12 @@ of every run and dropped whatever `peak_sim_measure_*` was left, so a volume cou
 
 The databases of every scale stay, so a run with several `--scales` needs disk for all of them; look at `df -h` before you start.
 
-To remove it, say so: add `--purge` to the run, or run `PEAK_COMPOSE_PROJECT=<project> bin/stack down --purge` afterwards.
-`--purge` cannot be combined with `--keep-stack` (which leaves the whole stack up). A project whose volume is still there is
-not started again: `bin/stack up` and the runs refuse (exit 2), because the kept database was made with other throwaway
-passwords. Purge it, or use another `PEAK_COMPOSE_PROJECT`. No environment variable removes the volume or the databases; only the
-flag does.
+To remove it by hand, add `--purge` to the run, or run `PEAK_COMPOSE_PROJECT=<project> bin/stack down --purge` afterwards;
+`--purge` removes the volume whatever the record is. Without `PEAK_KEEP_VOLUMES=1`, `bin/sweep-volumes` removes it by itself once
+the record is on disk, or after the waits above for a volume that has none. `--purge` cannot be combined with `--keep-stack`
+(which leaves the whole stack up). A project whose volume is still there is not started again: `bin/stack up` and the runs refuse
+(exit 2), because the kept database was made with other throwaway passwords. Purge it, or use another `PEAK_COMPOSE_PROJECT`. No
+environment variable removes the databases; only `--purge` drops the ones a run has measured on.
 
 Keep the database volumes built for a production measurement run until the final report is accepted, so that the cause of an
 outlier can be examined later: give such a run `PEAK_KEEP_VOLUMES=1`, or its volume is removed once its record is on disk.
