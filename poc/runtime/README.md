@@ -113,7 +113,8 @@ project the scripts start is named `peak-...` and carries the measurement's id (
 
 When a run ends (normally, on a failure, or when interrupted), `bin/measure`, `bin/capture`, `bin/explain-at-scale` and
 `bin/variance-run` remove the stack's containers and network with a `down` that **keeps the database volume**, so a database
-that took hours to build is never lost by a run that did not leave its record. The volume is named `<project>_measure-dbdata`; find it with
+that took hours to build is not lost at the end of a run that did not leave its record; a later sweep removes it only after the
+waits above, unless `PEAK_KEEP_VOLUMES=1`. The volume is named `<project>_measure-dbdata`; find it with
 `docker volume ls --filter label=com.docker.compose.project=<project>`.
 
 `bin/measure` and `bin/capture` also **keep the databases they measured on**. Dropping the volume is not the only way to lose a

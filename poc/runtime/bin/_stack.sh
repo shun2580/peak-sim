@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Shared setup for the host-side scripts (sourced, not run). Gives the compose its host paths and throwaway
 # values. Nothing here is a secret worth keeping: the passwords are made again for every run, and the stack's containers
-# are removed after it. The database volume is removed by --purge (see stack_down) or, once the run's record is on disk, by
-# bin/sweep-volumes.
+# are removed after it. The database volume is removed by --purge (see stack_down) or, once the run's record is on disk
+# or after its waits, by bin/sweep-volumes.
 set -euo pipefail
 
 _here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -55,9 +55,10 @@ compose() {
   docker compose -p "$PEAK_COMPOSE_PROJECT" -f "$PEAK_COMPOSE_FILE" "${args[@]}"
 }
 
-# The one place that removes the stack's database volume. Without an argument (or with 0) it removes the containers and
-# the network and keeps the volume, so a database that took hours to build survives every clean-up. Only an explicit 1
+# The one `down` that removes the stack's database volume. Without an argument (or with 0) it removes the containers and
+# the network and keeps the volume, so a database that took hours to build survives this clean-up. Only an explicit 1
 # (the scripts' --purge) adds --volumes. No other `down` in this repository may remove a volume.
+# bin/sweep-volumes removes it by name once the record is on disk, or after its waits.
 stack_down() { # $1: 1 = remove the database volume as well
   if [ "${1:-0}" = 1 ]; then
     compose down --volumes --remove-orphans
