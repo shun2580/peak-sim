@@ -108,7 +108,7 @@ one only if a note links it to a run, no container of that run is running, and i
 none for 24 hours, counted from the end of the run: the run's own clean-up, or the last sweep that saw one of its containers
 running, or the latest start or end of a container of the run that is still there, or, for a run that stopped without its
 clean-up (the machine went down, the process was killed), the first sweep that saw none of its containers running, whichever is
-latest; never from the start of the run, which can be longer than that; everything else is listed and left alone. A volume not named `peak-...` is never removed. Every compose
+latest; never from the start of the run, which can be longer than that; everything else is listed and left alone. A volume not named `peak-...` is never removed. A read of Docker that the sweep cannot do (the list of the volumes or of the containers, when the containers ran, when the volume was made) is never taken for an empty answer: the volume is kept by that sweep, the table and standard error name the read, and the next sweep that can read it decides again. Every compose
 project the scripts start is named `peak-...` and carries the measurement's id (the run id for `bin/measure` and
 `bin/capture`; a random 6-hex suffix for `bin/selfcheck`; the `--label` for `bin/explain-at-scale` and `bin/variance-run`). The rest of this section is what happens to a volume that is kept.
 

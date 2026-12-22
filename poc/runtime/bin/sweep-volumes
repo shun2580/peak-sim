@@ -27,6 +27,10 @@
 #       run that is still there (`docker inspect`), whichever is latest; never from `register`, which comes before a run that can
 #       last longer than that. When the daemon cannot list the containers or does not say when they ran, that is "now": the volume is
 #       kept by this sweep, and a `kept` row says why; the next sweep that can read them decides again.
+#       Every read of Docker that stands between the sweep and a removal fails towards keeping, and names the read in the table and on
+#       standard error: the list of the volumes, the list of the running containers and the list of the containers at the removal
+#       (a `failed` row, exit 1), the list of the containers and when they ran (a `kept` row), and when the volume was made
+#       (a `needs-decision` row). The next sweep in which the read works decides again.
 #       Everything else is listed and left alone.
 #       The volume of a --kind note is removed once no container of the lab has run on it for 72 hours (or for
 #       PEAK_ORPHAN_MIN_AGE_HOURS, if that is longer), counted the same way from the last run; the next run starts the count again.
@@ -115,29 +119,39 @@ idle_hours() { echo $(( 10#$min_age_hours > 72 ? 10#$min_age_hours : 72 )); }
 
 # The latest start or end of a container of the project that is still there (running or stopped), read from the daemon: it holds for
 # a stop or a crash that no script of ours saw. A container that `down` removed cannot be read; the lab's scripts note that use
-# themselves (see note_used). 0 when there is none. If the daemon cannot list the containers, or the containers are there and it does
-# not say when they ran, that is "now": the volume is kept by this sweep and nothing is removed on a guess; the next sweep that can
-# read the containers decides again. A list that failed is not an empty
-# list: it is written to the table and to standard error. $1 project, $2 volume (the name of the row)
+# themselves (see note_used). 0 when there is none. Two reads stand here, and neither may fail towards removing: the list of the
+# containers, and when they ran. If the daemon cannot list them, or the containers are there and it does not say when they ran, that is
+# "now": the volume is kept by this sweep and nothing is removed on a guess; the next sweep that can read them decides again. A list
+# that failed is not an empty list: each failure is written to the table (a `kept` row that names the read) and to standard error.
+# $1 project, $2 volume (the name of the row)
 containers_last_run() {
-  local names=() times=() t at latest=0 name listed
+  local names=() times=() t at latest=0 name listed out
   if ! listed="$(docker ps -a --filter "label=com.docker.compose.project=$1" --format '{{.Names}}' 2>&1)"; then
-    row "$2" "$(size_of "$2")" kept "the containers of $1 could not be listed (${listed//$'\n'/ }); kept by this sweep, the next sweep that can list the containers decides again"
-    echo "sweep-volumes: the containers of $1 could not be listed; $2 is kept by this sweep; the next sweep that can list the containers decides again" >&2
+    row "$2" "$(size_of "$2")" kept "the containers of $1 could not be listed for the wait (${listed//$'\n'/ }); kept by this sweep, the next sweep that can list the containers decides again"
+    echo "sweep-volumes: the containers of $1 could not be listed for the wait; $2 is kept by this sweep; the next sweep that can list the containers decides again" >&2
     date +%s
     return
   fi
   while IFS= read -r name; do [ -z "$name" ] || names+=("$name"); done <<<"$listed"
   [ "${#names[@]}" -gt 0 ] || { echo 0; return; }
-  mapfile -t times < <(docker inspect --format '{{.State.StartedAt}}{{"\n"}}{{.State.FinishedAt}}' "${names[@]}" 2>/dev/null)
-  [ "${#times[@]}" -eq $(( ${#names[@]} * 2 )) ] || { date +%s; return; } # a container gone between the two calls, or no answer
+  if out="$(docker inspect --format '{{.State.StartedAt}}{{"\n"}}{{.State.FinishedAt}}' "${names[@]}" 2>/dev/null)"; then
+    mapfile -t times <<<"$out"
+  fi
+  # a container gone between the two calls, or no answer, or a time that is not a time: the daemon did not say when they ran
+  if [ "${#times[@]}" -ne $(( ${#names[@]} * 2 )) ]; then times_not_said "$1" "$2"; return; fi
   for t in "${times[@]}"; do
     [ -n "$t" ] || continue
     case "$t" in *.*) t="${t%%.*}Z" ;; esac # 2026-12-22T06:19:34.123456789Z
-    at="$(date -d "$t" +%s 2>/dev/null)" || { date +%s; return; }
+    at="$(date -d "$t" +%s 2>/dev/null)" || { times_not_said "$1" "$2"; return; }
     [ "$at" -le "$latest" ] || latest="$at" # a container that never ran says year 1: that is negative and counts for nothing
   done
   echo "$latest"
+}
+# The daemon did not say when the containers of the project ran: "now", so the wait is not over. $1 project, $2 volume
+times_not_said() {
+  row "$2" "$(size_of "$2")" kept "the daemon did not say when the containers of $1 ran; kept by this sweep, the next sweep that can read it decides again"
+  echo "sweep-volumes: the daemon did not say when the containers of $1 ran; $2 is kept by this sweep; the next sweep that can read it decides again" >&2
+  date +%s
 }
 # When the wait of a volume starts: what the note says (quiet_since) or the last time a container of the project ran, whichever is later.
 # $1 note file, $2 project, $3 volume
@@ -175,7 +189,7 @@ remove_all() {
   local volume="$1" project="$2" reason="$3" name names size bad=0 out
   size="$(size_of "$volume")"
   if ! names="$(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Names}}' 2>&1)"; then
-    failed "$volume" "$size" "the containers of $project could not be listed: $names"
+    failed "$volume" "$size" "the containers of $project could not be listed for the removal: ${names//$'\n'/ }"
     return 1
   fi
   for name in $names; do
@@ -321,11 +335,12 @@ cmd_forget() {
 }
 
 # A note speaks only for the volume it was taken for: a volume made well after the note is another one under the same name.
+# 0 the same volume, 1 another one, 2 the daemon did not say when the volume was made (a read that failed is not "another volume")
 same_volume() { # $1 volume, $2 the note's since
   local created
-  created="$(docker volume inspect --format '{{.CreatedAt}}' "$1" 2>/dev/null)" && [ -n "$created" ] || return 1
-  created="$(date -d "$created" +%s 2>/dev/null)" || return 1
-  [ "$created" -le $(( $2 + 3600 )) ]
+  created="$(docker volume inspect --format '{{.CreatedAt}}' "$1" 2>/dev/null)" && [ -n "$created" ] || return 2
+  created="$(date -d "$created" +%s 2>/dev/null)" || return 2
+  [ "$created" -le $(( $2 + 3600 )) ] || return 1
 }
 
 # Closes the rows that ask for a person when what they are about is not there any more. $1 the volumes there are.
@@ -345,7 +360,7 @@ close_gone() {
 
 cmd_orphans() {
   [ $# -eq 0 ] || usage
-  local volumes volume note project state since age used running bad=0 decisions=0
+  local volumes volume note project state since age used running made bad=0 decisions=0
   if ! volumes="$(docker volume ls --format '{{.Name}}' 2>&1)"; then
     failed "(all volumes)" - "the volumes could not be listed: ${volumes//$'\n'/ }"
     return 1
@@ -370,7 +385,7 @@ cmd_orphans() {
     project="$(note_get "$note" project)"
     state="$(note_get "$note" state)"
     if ! running="$(running_containers "$project" 2>&1)"; then
-      failed "$volume" - "the containers of $project could not be listed"
+      failed "$volume" - "the running containers of $project could not be listed: ${running//$'\n'/ }"
       bad=1
       continue
     fi
@@ -386,8 +401,21 @@ cmd_orphans() {
       continue
     fi
     since="$(note_get "$note" since)"
-    if ! [[ "$since" =~ ^[0-9]+$ ]] || ! same_volume "$volume" "$since"; then
-      row "$volume" "$(size_of "$volume")" needs-decision "the note is not of this volume, or its age cannot be read"
+    if ! [[ "$since" =~ ^[0-9]+$ ]]; then
+      row "$volume" "$(size_of "$volume")" needs-decision "the note is not of this volume: it has no time of its own"
+      decisions=$((decisions + 1))
+      continue
+    fi
+    made=0
+    same_volume "$volume" "$since" || made=$?
+    if [ "$made" = 2 ]; then
+      row "$volume" "$(size_of "$volume")" needs-decision "when the volume was made cannot be read (the daemon did not say); kept by this sweep, the next sweep that can read it decides again"
+      echo "sweep-volumes: when $volume was made cannot be read; it is kept by this sweep; the next sweep that can read it decides again" >&2
+      decisions=$((decisions + 1))
+      continue
+    fi
+    if [ "$made" != 0 ]; then
+      row "$volume" "$(size_of "$volume")" needs-decision "the note is not of this volume: the volume was made more than an hour after the note"
       decisions=$((decisions + 1))
       continue
     fi
