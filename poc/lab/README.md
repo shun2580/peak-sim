@@ -342,3 +342,22 @@ capture, the prediction and the measurement are all in this one state (decisions
 depends on the links an app really has between its items is measured here on rows that the generator made up, and the lab cannot say how it
 behaves on rows the app itself would have written. The route that runs the rebuild (`POST /settings/maintenance/regenerate-references`) is
 measured, and measured after every other route of its database, because it rewrites `references` and the other routes read it.
+
+## The clean-up after a measurement
+
+`bin/measure-ladder-chain` removes the lab's containers and its data volume by name once every scenario has ended and each
+has its `ladder.json` (`poc/runtime/bin/sweep-volumes`). **The next measurement after that starts from `bin/build-db`.** To
+measure again on the same databases, give the chain `PEAK_KEEP_VOLUMES=1`. A chain that fails, stops at the mark or is a
+rehearsal (`--max-steps`) keeps them and says so.
+
+`bin/measure-calibration` and a single `bin/measure-ladder` remove nothing when they end. Each notes that it used the
+volume, and a later `sweep-volumes orphans` (at the start of the measuring scripts) removes it only once the lab's containers have
+not run for 72 hours. The 72 hours are counted from the **last time a container of the lab ran**: the end of the last run; the last
+`bin/up`, `bin/use-db` or `bin/down` (every start, stop, restart or recreation through the lab's `compose` helper notes the time, also
+when `down` removes the containers); the last start or end of a container of the lab that is still there, whoever stopped it; or a
+sweep that saw one running. A container removed with `docker rm`, outside the lab's scripts, leaves no time to read. Using the lab by
+hand (a probe, `bin/entry-check`, `bin/analyze-db`) keeps the volume while its containers run and for 72 hours after they are
+stopped that way. A run, a start or a stop within the 72 hours starts the count again. The volume also stays when the run was given
+`PEAK_KEEP_VOLUMES=1` (a later calibration or ladder does not undo that) and while a chain is paused at the mark. A database that was
+built and never measured has no note: it is listed as `needs-decision` until it is removed by hand, and the next sweep then
+writes `gone` for it.

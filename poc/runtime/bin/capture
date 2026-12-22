@@ -9,8 +9,9 @@
 # 3. runs the driver of bin/measure inside the container with a per-statement record for each cold request of the N axis
 # 4. makes capture.json from those records (bin/inner/capture-build.php)                           5. tears the stack down
 #
-# What a run leaves behind: as bin/measure. The databases it measured on and their volume stay; only --purge drops the databases
-# (the driver gets --drop-db=on, and bin/inner/cleanup.php runs at the end) and removes the volume.
+# What a run leaves behind: as bin/measure. The volume is removed once the run's record is on disk and stays otherwise
+# (PEAK_KEEP_VOLUMES=1 keeps it on purpose); --purge drops the databases (the driver gets --drop-db=on, and
+# bin/inner/cleanup.php runs at the end) and removes the volume whatever the record is.
 #
 # The measurer is the same one: same stack, same data, same requests, same safety conditions. The only difference is that
 # every cold request is also tapped (it is slower, and its peak memory is not comparable with an untapped run), and the
@@ -53,10 +54,11 @@ usage: bin/capture --app=<dir> --static=<analysis.json> [options]
                          is sent (the statistics state the EXPLAIN step puts its databases in, so the plans the capture sees are the
                          plans EXPLAIN reads). Default off: the capture is as it was.
   --keep-stack           leave the stack up afterwards (tear it down with bin/stack down, add --purge to drop the volume)
-  --purge                also drop the databases the run measured and remove the database volume when the run ends (without it both are
-                         kept: the databases, and the volume <project>_measure-dbdata that holds them); not with --keep-stack
+  --purge                also drop the databases the run measured and remove the database volume when the run ends, record or not
+                         (without it they are kept until the run's record is on disk, then their volume <project>_measure-dbdata
+                         is removed; a run without a complete record, or PEAK_KEEP_VOLUMES=1, keeps them); not with --keep-stack
   --help                 this text
-environment: PEAK_COMPOSE_PROJECT (default peak-capture), PHP_VERSION (default 8.3), PEAK_PHP_IMAGE (an already built image)
+environment: PEAK_COMPOSE_PROJECT (default peak-capture-<run id>), PHP_VERSION (default 8.3), PEAK_PHP_IMAGE (an already built image)
 output (in --out): capture.json, capture-taps/ (one record per route and scale), and the usual record of bin/measure
              (attempts.jsonl, routes.jsonl, report.md, summary.json, tasks.json)
 exit codes: as bin/measure (0 done / 2 usage / 10 refused / 11 preflight or stack / 12 app did not start / 13 build / 14 not rolled back);
@@ -122,8 +124,10 @@ if [ -n "$only" ]; then [[ "$only" =~ ^[^,]+(,[^,]+)*$ ]] || fail_usage "--only 
 [ -f "$app/vendor/autoload.php" ] || fail_usage "the app has no vendor/autoload.php (install its dependencies first)"
 [ -f "$static" ] || fail_usage "--static is not a file: $static"
 
-: "${PEAK_COMPOSE_PROJECT:=peak-capture}"
-export PEAK_COMPOSE_PROJECT
+# The volume is named after the project, and the project after this run.
+: "${PEAK_MEASURE_RUN_ID:=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')}"
+: "${PEAK_COMPOSE_PROJECT:=peak-capture-$PEAK_MEASURE_RUN_ID}"
+export PEAK_MEASURE_RUN_ID PEAK_COMPOSE_PROJECT
 export PEAK_APP_ROOT="$app"
 [ -n "$out" ] && export PEAK_OUT_DIR="$out"
 # shellcheck source=_stack.sh
@@ -141,8 +145,19 @@ inner=(--data="$data" --warm=off --tap-dir=/out/capture-taps)
 [ -n "$analyze" ] && inner+=(--analyze-after-build="$analyze")
 [ "$purge" = 1 ] && inner+=(--drop-db=on)
 
+sweep_orphans
 refuse_if_kept_volume || exit 2
-teardown() { [ "$keep" = 1 ] || stack_down "$purge" >/dev/null 2>&1; }
+sweep_register --state="$([ "$keep" = 1 ] && echo keep || echo running)" \
+  --record="$PEAK_OUT_DIR/summary.json" --record="$PEAK_OUT_DIR/capture.json"
+teardown() {
+  local code=$?
+  if [ "$keep" = 1 ]; then
+    echo "bin/capture: the stack is left up (PEAK_COMPOSE_PROJECT=$PEAK_COMPOSE_PROJECT bin/stack down)" >&2
+    return 0
+  fi
+  stack_down "$purge" >/dev/null 2>&1 || true
+  sweep_after "$code"
+}
 trap teardown EXIT
 trap 'exit 130' INT TERM
 

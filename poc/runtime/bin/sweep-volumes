@@ -1,0 +1,427 @@
+#!/usr/bin/env bash
+# Removes, BY NAME, the containers and the database volume a measurement made, and only after its record is on disk.
+# Nothing here works on "everything": every removal names one container or one volume, and nothing is forced.
+#
+#   bin/sweep-volumes register --project=P --volume=V [--state=running|keep|paused] [--record=FILE ...] [--end-line=FILE::REGEX ...]
+#   bin/sweep-volumes register --kind=calibration|ladder --project=P --volume=V
+#       Notes which record a measurement will leave, before it measures. Called again for the same volume, it replaces the note,
+#       except that a --kind note written over a `paused` or a `keep` one stays as it was: a chain that stopped at the mark can be
+#       resumed, and a database that was asked to be kept is kept.
+#       --kind is for the runs that use a lab's database again and again and leave no record that ends its life
+#       (bin/measure-calibration, a single bin/measure-ladder): their volume is kept while it is used (see `orphans`).
+#   bin/sweep-volumes after --volume=V --code=N
+#       The end of the measurement. Notes the time: the wait of `orphans` is counted from it. Removes the containers of the
+#       noted project and the volume, only if N is 0, every noted record is there, is not empty, was written since
+#       `register`, and every end line is in its file. Otherwise it keeps them and says so. For a --kind note nothing is ever
+#       removed here.
+#   bin/sweep-volumes hold --volume=V --reason=TEXT
+#       The run is paused or was a rehearsal: keeps the volume, and `orphans` will list it and leave it.
+#   bin/sweep-volumes forget --volume=V
+#       New material was put into the volume, so an earlier note no longer says anything about it.
+#   bin/sweep-volumes orphans
+#       The leftovers of runs that stopped half way. Lists every volume and what was done with it. A volume is removed only if
+#       a note links it to a run, no container of that run is running, and it either has its whole record or has been without
+#       one for PEAK_ORPHAN_MIN_AGE_HOURS (default 24), counted from the end of the run (the last `after`, or the last sweep that
+#       saw a container of the run running) or, for a run that stopped without an `after` (the machine went down, the process was
+#       killed), from the first sweep that saw no container of it running, or from the latest start or end of a container of the
+#       run that is still there (`docker inspect`), whichever is latest; never from `register`, which comes before a run that can
+#       last longer than that. When the daemon cannot list the containers or does not say when they ran, that is "now": the volume is
+#       kept by this sweep, and a `kept` row says why; the next sweep that can read them decides again.
+#       Everything else is listed and left alone.
+#       The volume of a --kind note is removed once no container of the lab has run on it for 72 hours (or for
+#       PEAK_ORPHAN_MIN_AGE_HOURS, if that is longer), counted the same way from the last run; the next run starts the count again.
+#       The lab's own scripts (poc/lab/bin/_lab.sh: up, down, stop, start, restart, also of bin/use-db) note the time of each of
+#       these, so a container that `down` removed still counts as a use.
+#       A name whose last row asked for a person (failed, needs-decision) and that is neither a volume nor a container any
+#       more gets a `gone` row, so that no one has to edit the table.
+#
+# A volume is only ever removed when its name is that of a measurement volume: peak-<...>_measure-dbdata (the measurement stack)
+# or peak-<...>-dbdata (the lab).
+#
+# environment:
+#   PEAK_KEEP_VOLUMES=1          `after` keeps everything and says so (`orphans` then lists it and leaves it)
+#   PEAK_SIM_STATE_DIR           the notes (default ~/.cache/peak-sim/volumes)
+#   PEAK_SIM_LOG_DIR             the table of what was done, volume-sweep.tsv: time, name, size, action, reason
+#                                (default ~/.cache/peak-sim/logs); actions: removed, kept, failed, needs-decision,
+#                                not-measurement, in-use, gone
+#   PEAK_ORPHAN_MIN_AGE_HOURS    how long a volume with no complete record is left, from the end of its run, before `orphans`
+#                                removes it (default and least 24)
+# exit codes: 0 done, also when something was kept / 1 something that had to be removed could not be / 2 usage
+set -uo pipefail
+
+state_dir="${PEAK_SIM_STATE_DIR:-$HOME/.cache/peak-sim/volumes}"
+log_dir="${PEAK_SIM_LOG_DIR:-$HOME/.cache/peak-sim/logs}"
+table="$log_dir/volume-sweep.tsv"
+min_age_hours="${PEAK_ORPHAN_MIN_AGE_HOURS:-24}"
+[[ "$min_age_hours" =~ ^[0-9]{1,5}$ ]] || { echo "sweep-volumes: PEAK_ORPHAN_MIN_AGE_HOURS must be a whole number" >&2; exit 2; }
+min_age_hours=$(( 10#$min_age_hours > 24 ? 10#$min_age_hours : 24 ))   # it makes the wait longer, never shorter
+
+usage() { sed -n '/^#   bin\/sweep-volumes register/,/^# exit codes/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+
+is_measurement_name() { [[ "$1" =~ ^peak-[a-z0-9_-]*(_measure-dbdata|-dbdata)$ ]]; }
+has_measurement_shape() { [[ "$1" =~ (_measure-dbdata|-dbdata)$ ]]; }
+
+size_of() { # $1 volume name; "-" when the daemon does not say
+  local s
+  s="$(docker system df -v --format '{{range .Volumes}}{{.Name}} {{.Size}}{{println}}{{end}}' 2>/dev/null | awk -v n="$1" '$1 == n { print $2; exit }')"
+  printf '%s' "${s:--}"
+}
+
+# One row of the table. $1 name, $2 size, $3 action, $4 reason
+row() {
+  local at
+  at="$(date +%Y-%m-%dT%H:%M:%S%z)"
+  if ! { mkdir -p "$log_dir" && printf '%s\t%s\t%s\t%s\t%s\n' "$at" "$1" "$2" "$3" "$4" >> "$table"; } 2>/dev/null; then
+    echo "sweep-volumes: cannot write $table" >&2
+  fi
+}
+
+# Something that had to go is still there. Loud on purpose: the table and standard error.
+failed() { # $1 name, $2 size, $3 reason
+  row "$1" "$2" failed "$3"
+  echo "sweep-volumes: !!! COULD NOT REMOVE $1 ($2): $3 (see $table)" >&2
+}
+
+note_get() { sed -n "s/^$2=//p" "$1"; } # $1 note file, $2 key
+
+# A --kind note: the runs that use a lab's database again and again. Its volume lives as long as it is used.
+is_reused() { case "$(note_get "$1" kind)" in calibration|ladder) return 0 ;; *) return 1 ;; esac; } # $1 note file
+# The last time the run was known to be alive: when it was noted, when its `after` ran, when a sweep saw its container running.
+# A sign of life also ends the idle mark below.
+# One rewrite of the file, so that a sweep that reads it at the same time sees the old note or the new one. The lab's scripts do the same
+# when they start, stop or recreate its containers (poc/lab/bin/_lab.sh, lab_note_use): keep the two alike.
+# The append comes first: when the line taken away is the last one, sed would not reach an append that follows it.
+note_used() { sed -i -e "\$a used=$(date +%s)" -e '/^used=/d' -e '/^idle=/d' "$1"; } # $1 note file
+# The first time a sweep saw no container of the run running. A run that stopped without its `after` (the machine went down, the
+# process was killed) leaves no other mark of when it stopped, so the wait is counted from this sweep, which is never earlier
+# than the stop. Written once; the next sign of life takes it away.
+note_idle() { grep -q '^idle=' "$1" || echo "idle=$(date +%s)" >> "$1"; } # $1 note file
+# When the wait of a volume with no record starts: the later of the last sign of the run and the first sweep that saw it stopped.
+# The last sign of the run is never earlier than the note (`register` writes both times), and a note made before the sign was kept
+# has only the time it was made. A run can last longer than the wait, so the note alone is not the end of it; and one that stopped
+# without an `after` can have stopped a moment ago, so the last sign of life alone is not either.
+quiet_since() { # $1 note file
+  local since used idle
+  since="$(note_get "$1" since)"
+  used="$(note_get "$1" used)"
+  idle="$(note_get "$1" idle)"
+  [[ "$since" =~ ^[0-9]+$ ]] || since=0
+  [[ "$used" =~ ^[0-9]+$ ]] && since="$used"
+  [[ "$idle" =~ ^[0-9]+$ ]] || idle=0
+  [ "$idle" -le "$since" ] || since="$idle"
+  echo "$since"
+}
+idle_hours() { echo $(( 10#$min_age_hours > 72 ? 10#$min_age_hours : 72 )); }
+
+# The latest start or end of a container of the project that is still there (running or stopped), read from the daemon: it holds for
+# a stop or a crash that no script of ours saw. A container that `down` removed cannot be read; the lab's scripts note that use
+# themselves (see note_used). 0 when there is none. If the daemon cannot list the containers, or the containers are there and it does
+# not say when they ran, that is "now": the volume is kept by this sweep and nothing is removed on a guess; the next sweep that can
+# read the containers decides again. A list that failed is not an empty
+# list: it is written to the table and to standard error. $1 project, $2 volume (the name of the row)
+containers_last_run() {
+  local names=() times=() t at latest=0 name listed
+  if ! listed="$(docker ps -a --filter "label=com.docker.compose.project=$1" --format '{{.Names}}' 2>&1)"; then
+    row "$2" "$(size_of "$2")" kept "the containers of $1 could not be listed (${listed//$'\n'/ }); kept by this sweep, the next sweep that can list the containers decides again"
+    echo "sweep-volumes: the containers of $1 could not be listed; $2 is kept by this sweep; the next sweep that can list the containers decides again" >&2
+    date +%s
+    return
+  fi
+  while IFS= read -r name; do [ -z "$name" ] || names+=("$name"); done <<<"$listed"
+  [ "${#names[@]}" -gt 0 ] || { echo 0; return; }
+  mapfile -t times < <(docker inspect --format '{{.State.StartedAt}}{{"\n"}}{{.State.FinishedAt}}' "${names[@]}" 2>/dev/null)
+  [ "${#times[@]}" -eq $(( ${#names[@]} * 2 )) ] || { date +%s; return; } # a container gone between the two calls, or no answer
+  for t in "${times[@]}"; do
+    [ -n "$t" ] || continue
+    case "$t" in *.*) t="${t%%.*}Z" ;; esac # 2026-12-22T06:19:34.123456789Z
+    at="$(date -d "$t" +%s 2>/dev/null)" || { date +%s; return; }
+    [ "$at" -le "$latest" ] || latest="$at" # a container that never ran says year 1: that is negative and counts for nothing
+  done
+  echo "$latest"
+}
+# When the wait of a volume starts: what the note says (quiet_since) or the last time a container of the project ran, whichever is later.
+# $1 note file, $2 project, $3 volume
+last_quiet() {
+  local since last
+  since="$(quiet_since "$1")"
+  last="$(containers_last_run "$2" "$3")"
+  [ "$last" -le "$since" ] && echo "$since" || echo "$last"
+}
+
+# True only if every record the note names is there, not empty and not older than the note, and every end line matches.
+record_complete() { # $1 note file
+  local note="$1" since file spec regex count=0
+  since="$(note_get "$note" since)"
+  [[ "$since" =~ ^[0-9]+$ ]] || return 1
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    [ -s "$file" ] || return 1
+    [ "$(stat -c %Y "$file" 2>/dev/null || echo 0)" -ge "$since" ] || return 1
+    count=$((count + 1))
+  done < <(note_get "$note" record)
+  while IFS= read -r spec; do
+    [ -n "$spec" ] || continue
+    file="${spec%%::*}"
+    regex="${spec#*::}"
+    [ -f "$file" ] && [ "$(stat -c %Y "$file" 2>/dev/null || echo 0)" -ge "$since" ] && grep -q -E -- "$regex" "$file" || return 1
+  done < <(note_get "$note" endline)
+  [ "$count" -gt 0 ]
+}
+
+running_containers() { docker ps --filter "label=com.docker.compose.project=$1" --format '{{.Names}}'; } # $1 project
+
+# Removes the containers of the project, then the volume, one name at a time. $1 volume, $2 project, $3 reason
+remove_all() {
+  local volume="$1" project="$2" reason="$3" name names size bad=0 out
+  size="$(size_of "$volume")"
+  if ! names="$(docker ps -a --filter "label=com.docker.compose.project=$project" --format '{{.Names}}' 2>&1)"; then
+    failed "$volume" "$size" "the containers of $project could not be listed: $names"
+    return 1
+  fi
+  for name in $names; do
+    case "$name" in
+      peak-*) ;;
+      *) failed "$name" "-" "a container of $project whose name does not start with peak-: left alone"; bad=1; continue ;;
+    esac
+    if out="$(docker stop "$name" 2>&1)" && out="$(docker rm "$name" 2>&1)"; then
+      row "$name" "-" removed "$reason"
+    else
+      failed "$name" "-" "${out//$'\n'/ }"
+      bad=1
+    fi
+  done
+  [ "$bad" = 0 ] || { failed "$volume" "$size" "its containers are still there"; return 1; }
+  if out="$(docker volume rm "$volume" 2>&1)"; then
+    row "$volume" "$size" removed "$reason"
+    echo "sweep-volumes: removed $volume ($size): $reason" >&2
+    rm -f "${state_dir:?}/${volume:?}"
+    return 0
+  fi
+  failed "$volume" "$size" "${out//$'\n'/ }"
+  return 1
+}
+
+volume_exists() { # $1 volume; 0 there, 1 not there, 2 the daemon did not say
+  local all
+  all="$(docker volume ls --format '{{.Name}}' 2>/dev/null)" || return 2
+  grep -qxF -- "$1" <<<"$all"
+}
+
+cmd_register() {
+  local project="" volume="" state=running kind="" records=() endlines=() arg
+  for arg in "$@"; do
+    case "$arg" in
+      --project=*) project="${arg#--project=}" ;;
+      --volume=*) volume="${arg#--volume=}" ;;
+      --state=*) state="${arg#--state=}" ;;
+      --kind=*) kind="${arg#--kind=}" ;;
+      --record=*) records+=("${arg#--record=}") ;;
+      --end-line=*) endlines+=("${arg#--end-line=}") ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$project" ] && [ -n "$volume" ] || usage
+  case "$state" in running|keep|paused) ;; *) usage ;; esac
+  case "$kind" in ''|calibration|ladder) ;; *) usage ;; esac
+  # Also noted before the run, so that a run that is killed does not lose the wish to keep its database.
+  [ "${PEAK_KEEP_VOLUMES:-0}" != 1 ] || state=keep
+  is_measurement_name "$volume" || { echo "sweep-volumes: $volume is not the name of a measurement volume; no note is taken" >&2; return 0; }
+  # The note is read later from any directory.
+  local i
+  for i in ${records[@]+"${!records[@]}"}; do [[ "${records[$i]}" == /* ]] || records[i]="$PWD/${records[$i]}"; done
+  for i in ${endlines[@]+"${!endlines[@]}"}; do [[ "${endlines[$i]}" == /* ]] || endlines[i]="$PWD/${endlines[$i]}"; done
+  mkdir -p "$state_dir" || { echo "sweep-volumes: cannot write to $state_dir" >&2; return 1; }
+  # A paused chain can still be resumed, and a database that was asked to be kept is kept: a calibration or a single ladder on the same
+  # database ends neither. Only `forget` (bin/build-db: new material) or the owner's own decision takes that note away.
+  if [ -n "$kind" ] && [ "$state" = running ] && [ -f "$state_dir/$volume" ]; then
+    case "$(note_get "$state_dir/$volume" state)" in paused) state=paused ;; keep) state=keep ;; esac
+  fi
+  local now
+  now="$(date +%s)"
+  {
+    echo "project=$project"
+    echo "kind=$kind"
+    echo "since=$now"
+    echo "used=$now"
+    echo "state=$state"
+    for arg in ${records[@]+"${records[@]}"}; do echo "record=$arg"; done
+    for arg in ${endlines[@]+"${endlines[@]}"}; do echo "endline=$arg"; done
+  } > "$state_dir/$volume"
+}
+
+set_state() { sed -i "s/^state=.*/state=$2/" "$1"; } # $1 note file, $2 state
+
+cmd_after() {
+  local volume="" code="" arg note project
+  for arg in "$@"; do
+    case "$arg" in
+      --volume=*) volume="${arg#--volume=}" ;;
+      --code=*) code="${arg#--code=}" ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$volume" ] && [[ "$code" =~ ^[0-9]+$ ]] || usage
+  is_measurement_name "$volume" || { row "$volume" - needs-decision "not the name of a measurement volume (peak-...): left alone"; echo "sweep-volumes: $volume is not the name of a measurement volume; left alone" >&2; return 0; }
+  local there=0
+  volume_exists "$volume" || there=$?
+  [ "$there" != 1 ] || { rm -f "${state_dir:?}/${volume:?}"; return 0; }
+  [ "$there" != 2 ] || { failed "$volume" - "the volumes could not be listed"; return 1; }
+  note="$state_dir/$volume"
+  if [ ! -f "$note" ]; then
+    row "$volume" "$(size_of "$volume")" kept "no note of the record this run was to leave"
+    echo "sweep-volumes: KEPT $volume: no note of the record this run was to leave" >&2
+    return 0
+  fi
+  note_used "$note" # the run is over: the wait of `orphans` is counted from here, and from no earlier time
+  if [ "${PEAK_KEEP_VOLUMES:-0}" = 1 ]; then
+    set_state "$note" keep
+    row "$volume" "$(size_of "$volume")" kept "PEAK_KEEP_VOLUMES=1"
+    echo "sweep-volumes: KEPT $volume: PEAK_KEEP_VOLUMES=1" >&2
+    return 0
+  fi
+  if [ "$(note_get "$note" state)" = keep ]; then
+    row "$volume" "$(size_of "$volume")" kept "the run was asked to keep its databases"
+    echo "sweep-volumes: KEPT $volume: the run was asked to keep its databases" >&2
+    return 0
+  fi
+  if is_reused "$note"; then
+    row "$volume" "$(size_of "$volume")" kept "used by a $(note_get "$note" kind) (exit $code); removed after $(idle_hours) hours without a container"
+    echo "sweep-volumes: KEPT $volume: a later sweep removes it once no container has used it for $(idle_hours) hours" >&2
+    return 0
+  fi
+  if [ "$code" != 0 ] || ! record_complete "$note"; then
+    row "$volume" "$(size_of "$volume")" kept "no complete record (exit $code)"
+    echo "sweep-volumes: KEPT $volume and its containers: the record of this run is not complete (exit $code); nothing was removed" >&2
+    return 0
+  fi
+  project="$(note_get "$note" project)"
+  remove_all "$volume" "$project" "the record of the run is complete"
+}
+
+cmd_hold() {
+  local volume="" reason="" arg
+  for arg in "$@"; do
+    case "$arg" in
+      --volume=*) volume="${arg#--volume=}" ;;
+      --reason=*) reason="${arg#--reason=}" ;;
+      *) usage ;;
+    esac
+  done
+  [ -n "$volume" ] && [ -n "$reason" ] && is_measurement_name "$volume" || usage
+  [ -f "$state_dir/$volume" ] && set_state "$state_dir/$volume" paused
+  row "$volume" "$(size_of "$volume")" kept "$reason"
+  echo "sweep-volumes: KEPT $volume: $reason" >&2
+}
+
+cmd_forget() {
+  local volume=""
+  case "${1:-}" in --volume=*) volume="${1#--volume=}" ;; *) usage ;; esac
+  is_measurement_name "$volume" || return 0
+  rm -f "${state_dir:?}/${volume:?}"
+}
+
+# A note speaks only for the volume it was taken for: a volume made well after the note is another one under the same name.
+same_volume() { # $1 volume, $2 the note's since
+  local created
+  created="$(docker volume inspect --format '{{.CreatedAt}}' "$1" 2>/dev/null)" && [ -n "$created" ] || return 1
+  created="$(date -d "$created" +%s 2>/dev/null)" || return 1
+  [ "$created" -le $(( $2 + 3600 )) ]
+}
+
+# Closes the rows that ask for a person when what they are about is not there any more. $1 the volumes there are.
+close_gone() {
+  [ -f "$table" ] || return 0
+  local containers name
+  containers="$(docker ps -a --format '{{.Names}}' 2>/dev/null)" || return 0
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if [ "$name" != "(all volumes)" ]; then # that one is about listing the volumes, which has just worked
+      ! grep -qxF -- "$name" <<<"$1" || continue
+      ! grep -qxF -- "$name" <<<"$containers" || continue
+    fi
+    row "$name" - gone "no longer there"
+  done < <(awk -F'\t' '{ last[$2] = $4 } END { for (n in last) if (last[n] == "failed" || last[n] == "needs-decision") print n }' "$table")
+}
+
+cmd_orphans() {
+  [ $# -eq 0 ] || usage
+  local volumes volume note project state since age used running bad=0 decisions=0
+  if ! volumes="$(docker volume ls --format '{{.Name}}' 2>&1)"; then
+    failed "(all volumes)" - "the volumes could not be listed: ${volumes//$'\n'/ }"
+    return 1
+  fi
+  close_gone "$volumes"
+  for volume in $volumes; do
+    if ! is_measurement_name "$volume"; then
+      if has_measurement_shape "$volume"; then
+        row "$volume" "$(size_of "$volume")" needs-decision "shaped like a measurement volume but the name does not start with peak-"
+        decisions=$((decisions + 1))
+      else
+        row "$volume" - not-measurement "left alone"
+      fi
+      continue
+    fi
+    note="$state_dir/$volume"
+    if [ ! -f "$note" ]; then
+      row "$volume" "$(size_of "$volume")" needs-decision "no note links it to the record of a run"
+      decisions=$((decisions + 1))
+      continue
+    fi
+    project="$(note_get "$note" project)"
+    state="$(note_get "$note" state)"
+    if ! running="$(running_containers "$project" 2>&1)"; then
+      failed "$volume" - "the containers of $project could not be listed"
+      bad=1
+      continue
+    fi
+    if [ -n "$running" ]; then
+      note_used "$note"
+      row "$volume" - in-use "a container of $project is running"
+      continue
+    fi
+    note_idle "$note"
+    if [ "$state" != running ]; then
+      row "$volume" "$(size_of "$volume")" needs-decision "kept on purpose ($state)"
+      decisions=$((decisions + 1))
+      continue
+    fi
+    since="$(note_get "$note" since)"
+    if ! [[ "$since" =~ ^[0-9]+$ ]] || ! same_volume "$volume" "$since"; then
+      row "$volume" "$(size_of "$volume")" needs-decision "the note is not of this volume, or its age cannot be read"
+      decisions=$((decisions + 1))
+      continue
+    fi
+    if is_reused "$note"; then
+      if [ $(( $(date +%s) - $(last_quiet "$note" "$project" "$volume") )) -lt $(( $(idle_hours) * 3600 )) ]; then
+        row "$volume" "$(size_of "$volume")" kept "used by a $(note_get "$note" kind); left for $(idle_hours) hours without a container"
+        continue
+      fi
+      remove_all "$volume" "$project" "no container has used it for $(idle_hours) hours" || bad=1
+      continue
+    fi
+    if record_complete "$note"; then
+      remove_all "$volume" "$project" "left behind by a run whose record is complete" || bad=1
+      continue
+    fi
+    age=$(( $(date +%s) - $(last_quiet "$note" "$project" "$volume") ))
+    if [ "$age" -lt $((min_age_hours * 3600)) ]; then
+      row "$volume" "$(size_of "$volume")" kept "no record yet; left for $min_age_hours hours from the end of the run"
+      continue
+    fi
+    remove_all "$volume" "$project" "a run that stopped half way: no record $min_age_hours hours after its end" || bad=1
+  done
+  [ "$decisions" = 0 ] || echo "sweep-volumes: $decisions volume(s) need a decision and were left alone (see $table)" >&2
+  return "$bad"
+}
+
+[ $# -ge 1 ] || usage
+command="$1"
+shift
+case "$command" in
+  register) cmd_register "$@" ;;
+  after) cmd_after "$@" ;;
+  hold) cmd_hold "$@" ;;
+  forget) cmd_forget "$@" ;;
+  orphans) cmd_orphans "$@" ;;
+  *) usage ;;
+esac

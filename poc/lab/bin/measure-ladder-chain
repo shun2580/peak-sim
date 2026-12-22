@@ -95,6 +95,26 @@ readings() { # $1 = label
 }
 finish() { touch "$W/chain.done"; }
 
+# THE CLEAN-UP (bin/sweep-volumes): after the last scenario, and only then, the lab's containers and its data volume are removed by name. What shows
+# the record is complete: the line CHAIN DONE in chain.log and a ladder.json of every scenario, all written by this run. A chain that stops keeps
+# everything and says so; a stop at the mark and a rehearsal (--max-steps) also keep it. PEAK_KEEP_VOLUMES=1 keeps it on purpose.
+# chain.log is appended to, so the end line carries a mark of this run: the CHAIN DONE of an earlier chain in the same directory does not count.
+run_mark="$(date +%s)-$$"
+records=(--record="$W/chain.log" --end-line="$W/chain.log::CHAIN DONE \\(.*run=$run_mark\$")
+ladder_dir="${ladder_out:-$PEAK_LAB_OUT_DIR/ladder}"
+case "$ladder_dir" in /*) ;; *) ladder_dir="$PWD/$ladder_dir" ;; esac
+for sc in $scenarios; do records+=(--record="$ladder_dir/$sc-$scale/ladder.json"); done
+lab_sweep register --project="$PEAK_LAB_PROJECT" --volume="$LAB_VOLUME" "${records[@]}" || true
+export PEAK_LAB_NOTE_HELD=1   # the steps below are this chain's: bin/measure-ladder takes no note of its own
+held=""
+chain_end() {
+  local code=$?
+  if [ -n "$held" ]; then lab_sweep hold --volume="$LAB_VOLUME" --reason="$held" || true
+  else lab_sweep after --volume="$LAB_VOLUME" --code="$code" || true; fi
+}
+trap chain_end EXIT
+lab_sweep orphans || true   # after the note: the database this chain is about to use is never a leftover
+
 log "CHAIN START scale=$scale scenarios='$scenarios' request_timeout=$request_timeout stop_mark=$stop_mark require_allocation=$require_allocation${max_steps:+ max_steps=$max_steps}"
 [ "$require_allocation" = 1 ] || log "NOTE --allow-no-allocation: measure-ladder is not given --require-allocation; a prediction with no allocation is measured on the mix"
 first=1
@@ -107,6 +127,7 @@ for sc in $scenarios; do
     snap "stop-before-$sc"
     printf 'at=%s before=%s remaining="%s"\n' "$(date -Is)" "$sc" "${remaining[*]}" >"$W/chain.stopped"
     finish
+    held="the chain stopped at the mark; it can be resumed"
     exit 0
   fi
   # 2. fresh app and web containers on the scenario's database
@@ -147,6 +168,7 @@ for sc in $scenarios; do
   fi
   remaining=("${remaining[@]:1}")
 done
-log "CHAIN DONE ($scenarios)"
+log "CHAIN DONE ($scenarios) run=$run_mark"
+[ -z "$max_steps" ] || held="a rehearsal (--max-steps), not a whole measurement"
 finish
 exit 0

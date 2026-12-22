@@ -9,8 +9,10 @@ use PHPUnit\Framework\TestCase;
 
 /**
  * What a run leaves behind. The database of a measurement can take hours to build, so a clean-up must never remove it
- * unless it is told to: `bin/stack down` and the end of `bin/measure`, `bin/capture`, `bin/explain-at-scale` and
- * `bin/variance-run` keep the database volume, and only `--purge` removes it.
+ * unless it is told to or its record is safe: `bin/stack down` and the end of `bin/measure`, `bin/capture`,
+ * `bin/explain-at-scale` and `bin/variance-run` keep the database volume, and `--purge` removes it. The one other way is
+ * `bin/sweep-volumes` (see `ALLOWED`), which removes a volume once the run's record is on disk, or after its waits, unless
+ * `PEAK_KEEP_VOLUMES=1`.
  *
  * No Docker needed: `docker` is a stand-in that records what it was asked to do (and never passes anything on). The first
  * assertion of every test run is that the stand-in is the `docker` the scripts find.
@@ -307,6 +309,8 @@ final class StackTeardownTest extends TestCase
      *
      * - _stack.sh: stack_down(), the one place of the measuring tools, reached only through --purge.
      * - the lab's bin/down: its own --purge branch.
+     * - bin/sweep-volumes: the clean-up by name of a volume whose run has left its complete record (or that stopped half
+     *   way and left none). Its own tests are in poc/runtime/tests/bats/sweep-volumes.bats.
      * - the three scripts of the repository's own development and test stack (docker/compose.yaml): that stack holds
      *   only throwaway test data and never a measurement's database, and each tears down only its own project; they are
      *   named here so that a fourth one has to be added on purpose.
@@ -314,6 +318,7 @@ final class StackTeardownTest extends TestCase
     private const ALLOWED = [
         'poc/runtime/bin/_stack.sh: compose down --volumes --remove-orphans',
         'poc/lab/bin/down: --purge) compose down --remove-orphans -v ;;',
+        'poc/runtime/bin/sweep-volumes: if out="$(docker volume rm "$volume" 2>&1)"; then',
         'scripts/e2e-live.sh: dc down -v >/dev/null 2>&1 || true',
         'scripts/measure-timing.sh: dc down -v >/dev/null 2>&1 || true',
         'scripts/run-tests-logged.sh: dc down -v >/dev/null 2>&1 || true',

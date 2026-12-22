@@ -156,6 +156,7 @@ fi
 
 # 2. closed network ------------------------------------------------------------------------------------------------------------------------
 "$bindir/preflight" >/dev/null || { echo "measure-calibration: the closed-network check failed; nothing was measured" >&2; exit 11; }
+lab_sweep_reuse calibration
 
 php_tool() { docker exec -i ${PEAK_LAB_TOOLS_CONTAINER} php "/peak-sim/$1" "${@:2}"; }
 
