@@ -87,52 +87,61 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read # check out the repository
-    env:
-      PHP_VERSION: '8.3'
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # the merge commit of a pull request and its first parent, the base
           persist-credentials: false
 
-      - name: Build the PHP image
+      # The verification app (fixtures/laravel-app) never runs outside the tests: an advisory of one of its development
+      # packages is listed and does not fail (DEVELOPMENT_NOT_FAILING of the script). The manifests of the test data
+      # under tests/ have no lock file and are not audited (UNLOCKED_TEST_DATA).
+      # A pull request fails on an advisory that it adds; what the base has is listed as not fixed.
+      - name: Require tracked lock files and audit them
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }} # empty on a push and on the daily run
         run: |
-          echo "HOST_UID=$(id -u)" >>"$GITHUB_ENV"
-          echo "HOST_GID=$(id -g)" >>"$GITHUB_ENV"
-          docker compose -f docker/compose.yaml build php-dev
-
-      - name: Audit the tool's locked packages
-        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-interaction
-
-      # The verification app never runs outside the tests, so its development packages are left to the monthly
-      # Dependabot update. Its runtime, optional and peer packages are audited every day.
-      - name: Audit the verification app's locked packages
-        if: ${{ !cancelled() }}
-        run: docker compose -f docker/compose.yaml run --rm -T --no-deps php-dev composer audit --locked --no-dev --no-interaction --working-dir=fixtures/laravel-app
-
-      - name: Audit the verification app's locked npm packages
-        if: ${{ !cancelled() }}
-        run: bash scripts/ci/audit-npm.sh --dir=fixtures/laravel-app --omit-dev
+          base=
+          if [ -n "$PR_HEAD" ]; then
+            head=$(git rev-parse --verify 'HEAD^2^{commit}')
+            [ "$head" = "$PR_HEAD" ] || { echo "::error::the checkout is not the merge commit of this pull request"; exit 1; }
+            base=$(git rev-parse --verify 'HEAD^1^{commit}')
+          fi
+          bash scripts/ci/audit-dependencies.sh --base="$base"
 
   # The scripts read the images from the tracked files, so the job keeps no list of its own.
   images:
     name: images (digest pins and Grype)
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60 # a pull request with a finding scans the base as well
     permissions:
       contents: read # check out the repository
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # the merge commit of a pull request and its first parent, the base
           persist-credentials: false
 
       - name: Check that every image is pinned by digest
         run: bash scripts/ci/check-image-pins.sh
 
+      # Fails on a vulnerability of severity Critical with a published fix, unless a not_affected statement of the
+      # OpenVEX document .github/image-scan.openvex.json covers it. A broken or expired statement fails as well. A pull
+      # request fails only on a vulnerability that it adds; what the base has is listed as not fixed.
       - name: Scan the images for known vulnerabilities
         if: ${{ !cancelled() }}
-        run: bash scripts/ci/scan-images.sh
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }} # empty on a push and on the daily run
+        run: |
+          base=
+          if [ -n "$PR_HEAD" ]; then
+            head=$(git rev-parse --verify 'HEAD^2^{commit}')
+            [ "$head" = "$PR_HEAD" ] || { echo "::error::the checkout is not the merge commit of this pull request"; exit 1; }
+            base=$(git rev-parse --verify 'HEAD^1^{commit}')
+          fi
+          bash scripts/ci/scan-images.sh --base="$base"
 
   workflows:
     name: workflows (actionlint and zizmor)

@@ -1,39 +1,45 @@
 #!/usr/bin/env bash
 # Fails when a Dockerfile or a compose file of this repository takes an image from a registry without a digest.
 #
-#   scripts/ci/check-image-pins.sh [--list]
+#   scripts/ci/check-image-pins.sh [--list | --dockerfiles]
 #
-# What is read: every tracked file outside docs/research/ (records of past measurements, which are not rewritten) that
-# is a Dockerfile (Dockerfile, Dockerfile.*, *.Dockerfile, Containerfile) or a compose file (a YAML file with "compose"
-# or "override" in its name, or with a top-level "services" key).
+# What is read: every tracked file that is a Dockerfile (Dockerfile, Dockerfile.*, *.Dockerfile, Containerfile) or a
+# compose file (a YAML file with "compose" or "override" in its name, or with a top-level "services" key).
 #
 # Every reference taken from a registry by default has to be written as name:tag@sha256:<digest>:
 #   - in a Dockerfile: FROM, COPY --from and RUN --mount=from=. A reference to an earlier stage of the same file, and
 #     "scratch", are not taken from a registry. Variables are replaced by the defaults of the ARG lines before the
 #     first FROM, so a FROM that selects a stage by an ARG is a reference to that stage.
 #   - in a compose file: image. Variables are replaced by their defaults (${NAME:-default}). The name of an image that
-#     a service of the same file builds is not taken from a registry; such a name has to start with "peak-" and have
-#     no "/" and no digest.
+#     a service of the same file builds is not taken from a registry; such a name has to start with the local prefix
+#     below and have no "/" and no digest. A "dockerfile:" it names has to be a Dockerfile by the names above.
 # What cannot be read for certain (a variable without a default, an image written in a flow mapping, as an alias or as
-# a block scalar, dockerfile_inline) fails the check.
+# a block scalar, dockerfile_inline) fails the check. A repository without any such file passes.
 #
 # --list prints the references taken from a registry, one per line, sorted and without repeats, instead of the report.
-# scripts/ci/scan-images.sh reads the images to scan from it.
+# --dockerfiles prints the paths of the tracked Dockerfiles. scripts/ci/scan-images.sh reads both.
 #
 # Needs bash, git and python3 (standard library only). Nothing is fetched.
 # Exit status: 0 every reference has a digest; 1 one has not, or a file could not be judged; 2 usage.
 set -euo pipefail
 
 NAME="check-image-pins"
+# product: the names of the images this repository builds itself start with this.
+LOCAL_IMAGE_PREFIX="peak-"
+# product: directories that are not read, each ending in "/" (for example records that are never run). Keep it empty
+# when there is no such directory.
+# records of past measurements, which are not rewritten
+EXCLUDED_DIRS=(docs/research/)
 
 usage() {
-    echo "usage: scripts/ci/$NAME.sh [--list]" >&2
+    echo "usage: scripts/ci/$NAME.sh [--list | --dockerfiles]" >&2
 }
 
-list=0
+mode=report
 for arg in "$@"; do
     case $arg in
-        --list) list=1 ;;
+        --list) mode=list ;;
+        --dockerfiles) mode=dockerfiles ;;
         -h | --help) usage; exit 0 ;;
         *) usage; echo "::error::$NAME: unknown argument: $arg" >&2; exit 2 ;;
     esac
@@ -42,16 +48,16 @@ done
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(cd "$here/../.." && pwd)
 
-exec python3 -I - "$ROOT" "$list" <<'PYTHON'
+exec python3 -I - "$ROOT" "$mode" "$LOCAL_IMAGE_PREFIX" "${EXCLUDED_DIRS[@]}" <<'PYTHON'
 import re
 import subprocess
 import sys
 
 NAME = "check-image-pins"
-ROOT, LIST = sys.argv[1], sys.argv[2] == "1"
-EXCLUDED = "docs/research/"
+ROOT, MODE, PREFIX = sys.argv[1:4]
+EXCLUDED = tuple(sys.argv[4:])
 PINNED = re.compile(r"[^\s@$]+:[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[0-9a-f]{64}")
-LOCAL_NAME = re.compile(r"peak-[a-z0-9._-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?")
+LOCAL_NAME = re.compile(re.escape(PREFIX) + r"[a-z0-9._-]*(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?")
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 registry = []  # (path, line, reference)
@@ -184,6 +190,10 @@ def check_dockerfile(path, text):
         problems.append((path, 1, "no FROM line"))
 
 
+def is_dockerfile(base):
+    return re.fullmatch(r"(?i)(dockerfile|containerfile)(\..+)?|.+\.dockerfile", base) is not None
+
+
 def check_compose(path, text):
     images = []   # (line, written value)
     services = [] # {"build": bool, "image": line or None}
@@ -212,10 +222,15 @@ def check_compose(path, text):
                         services[-1]["build"] = True
                     elif re.match(r"image\s*:", stripped):
                         services[-1]["image"] = number
-        if re.search(r"[{,]\s*[\"']?image[\"']?\s*:", stripped):
-            problems.append((path, number, "an image in a flow mapping is not supported"))
+        if re.search(r"[{,]\s*[\"']?(image|dockerfile)[\"']?\s*:", stripped):
+            problems.append((path, number, "an image or a Dockerfile in a flow mapping is not supported"))
         if re.match(r"(-\s+)?[\"']?dockerfile_inline[\"']?\s*:", stripped):
             problems.append((path, number, "dockerfile_inline is not supported"))
+        named = re.match(r"[\"']?dockerfile[\"']?\s*:(.*)", stripped)
+        if named:
+            value = unquote(re.split(r"\s+#", named.group(1))[0].strip())
+            if not is_dockerfile(value.rsplit("/", 1)[-1]) or "$" in value:
+                problems.append((path, number, "this Dockerfile would not be read by its name: %s" % stripped))
         for reference in re.findall(r"docker-image://([^\s\"'\]},]+)", stripped):
             take(path, number, reference)
         if not re.match(r"(-\s+)?[\"']?image[\"']?\s*:", stripped):
@@ -245,16 +260,18 @@ def check_compose(path, text):
             take(path, number, value)
 
 
-def is_dockerfile(base):
-    return re.fullmatch(r"(?i)(dockerfile|containerfile)(\..+)?|.+\.dockerfile", base) is not None
-
-
 def main():
     listing = subprocess.run(["git", "-C", ROOT, "ls-files", "-z"], check=True, capture_output=True).stdout
+    paths = sorted(p for p in listing.decode("utf-8", "surrogateescape").split("\0") if p)
+    if EXCLUDED:
+        paths = [p for p in paths if not p.startswith(EXCLUDED)]
+    if MODE == "dockerfiles":
+        for path in paths:
+            if is_dockerfile(path.rsplit("/", 1)[-1]):
+                print(path)
+        return 0
     checked = 0
-    for path in sorted(p for p in listing.decode("utf-8", "surrogateescape").split("\0") if p):
-        if path.startswith(EXCLUDED):
-            continue
+    for path in paths:
         base = path.rsplit("/", 1)[-1]
         yaml = base.lower().endswith((".yml", ".yaml"))
         if not (yaml or is_dockerfile(base)):
@@ -273,24 +290,25 @@ def main():
         else:
             check_dockerfile(path, text)
         checked += 1
-    if checked == 0:
-        problems.append((".", 1, "no Dockerfile and no compose file found"))
 
-    if LIST:
+    if MODE == "list":
         for reference in sorted({reference for _, _, reference in registry}):
             print(reference)
     else:
         for path, line, reference in registry:
             if PINNED.fullmatch(reference):
                 print("pinned: %s:%d %s" % (path, line, reference))
-    out = sys.stderr if LIST else sys.stdout
+    out = sys.stderr if MODE == "list" else sys.stdout
     for path, line, message in problems:
         print("::error file=%s,line=%d::%s: %s" % (path, line, NAME, message), file=out)
     if problems:
         print("%s: %d problem(s) in %d file(s) read" % (NAME, len(problems), checked), file=sys.stderr)
         return 1
-    if not LIST:
-        print("%s: %d reference(s) in %d file(s), all with a digest" % (NAME, len(registry), checked))
+    if MODE == "report":
+        if checked == 0:
+            print("%s: no Dockerfile and no compose file is tracked; nothing to check" % NAME)
+        else:
+            print("%s: %d reference(s) in %d file(s), all with a digest" % (NAME, len(registry), checked))
     return 0
 
 
