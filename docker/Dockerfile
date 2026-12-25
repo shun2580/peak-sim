@@ -13,7 +13,7 @@ RUN apt-get update \
  && docker-php-ext-install pdo_mysql zip \
  && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer:2@sha256:5b2137f112f939a92788ceb5e55f54859d9dbf467a44037cf7760bdda949f365 /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e /usr/bin/composer /usr/bin/composer
 
 # Dev only: no memory cap, so peak-memory measurements at large N do not die on the CLI default (128M).
 RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-dev.ini
