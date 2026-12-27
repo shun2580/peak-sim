@@ -50,13 +50,13 @@ change it everywhere the reference is written, the shell scripts under `poc/lab/
 
 ```bash
 bash scripts/ci/check-image-pins.sh                         # every reference has a digest
-bash scripts/ci/audit-npm.sh --dir=fixtures/laravel-app     # npm audit of the lock file (high and critical fail)
+bash scripts/ci/audit-dependencies.sh                       # composer and npm audit of every lock file
 bash scripts/ci/scan-images.sh                              # Grype over all the images (Critical with a fix fails)
 bash scripts/ci/scan-images.sh --image=<reference>          # one image only
 ```
 
 The lock file `fixtures/laravel-app/package-lock.json` is committed. After a change of `package.json`, write it again
-with `npm install --package-lock-only --ignore-scripts` in the Node.js image that `scripts/ci/audit-npm.sh` names.
+with `npm install --package-lock-only --ignore-scripts` in the Node.js image that `scripts/ci/audit-dependencies.sh` names.
 
 ## Exporting artisan output (once, on PHP 8.3)
 

@@ -9,9 +9,7 @@
 
 # Dependency definitions: Composer and npm
 /composer.json                                 @shun2580
-/composer.lock                                 @shun2580
 /fixtures/laravel-app/composer.json            @shun2580
-/fixtures/laravel-app/composer.lock            @shun2580
 /fixtures/laravel-app/package.json             @shun2580
 /fixtures/laravel-app/package-lock.json        @shun2580
 
